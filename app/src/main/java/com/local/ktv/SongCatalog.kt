@@ -3,14 +3,10 @@ package com.local.ktv
 import java.io.File
 
 /**
- * 曲库抽象：i歌霸目录（SQLite）与 YC 目录（全量内存索引）共用同一套调用契约。
- *
- * 设计要点：调用方（SongLibrary / MainActivity）只依赖本接口，
- * 切换曲库 = 换一个实现，92 处 `library.muse.xxx()` 调用零改动。
+ * 曲库抽象：调用方（SongLibrary / MainActivity）只依赖本接口。
  *
  * 实现约定：
  *  - [IgebaCatalog]：i歌霸目录缓存（SQLite）
- *  - [YcIndexCatalog]：YC 服务端全量索引（内存倒排表）
  */
 interface SongCatalog {
 

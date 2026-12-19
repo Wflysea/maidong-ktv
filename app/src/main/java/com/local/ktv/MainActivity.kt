@@ -452,8 +452,6 @@ class MainActivity : AppCompatActivity() {
         }
         store.load()
         loadStateFromStore()
-        // 恢复上次选择的曲库来源（i歌霸目录 / YC 曲库）
-        library.restoreCatalogSource(this)
         stateDatabase = KtvStateDatabase(applicationContext)
         if (clearDownloadsOnBoot) clearDownloadedFilesOnBoot()
         val restoredState = runCatching {
@@ -511,34 +509,6 @@ class MainActivity : AppCompatActivity() {
         // Keep initialization on the loading state until the external catalog is ready.
         // 新歌源在工作线程请求，不依赖旧 JS Bridge。
         initializeDatabase()
-        // 在线状态长连接的封禁/踢下线推送：切主线程弹提示并回到登录入口
-        YcPresence.onBanned = { reason ->
-            main.post {
-                if (isFinishing || isDestroyed) return@post
-                toast("账号已被封禁：$reason")
-                YcAccount.clear()
-                showDatabaseAuthFailure()
-            }
-        }
-        YcPresence.onKicked = { reason ->
-            main.post {
-                if (isFinishing || isDestroyed) return@post
-                toast("已下线：$reason")
-                YcAccount.clear()
-                showDatabaseAuthFailure()
-            }
-        }
-        if (library.catalogSource != SongLibrary.CATALOG_SOURCE_YC && YcAccount.remembered) {
-            io.execute {
-                if (YcAccount.tryAutoLogin(applicationContext)) {
-                    main.post {
-                        if (!isFinishing && !isDestroyed && browseMode == "settings") showSettingsPage(false)
-                    }
-                }
-            }
-        }
-        // 启动即恢复已保存的 YC 曲库时，按「已登录 + YC 曲库」条件建立在线长连接
-        YcAccount.markCatalogActive(library.catalogSource == SongLibrary.CATALOG_SOURCE_YC)
         startRemoteServer()
         updateMobileQrOverlay()
         main.postDelayed(remoteNetworkMonitor, 5000)
@@ -549,9 +519,7 @@ class MainActivity : AppCompatActivity() {
     private fun initializeDatabase() {
         if (databaseBootstrapRunning) return
         databaseBootstrapRunning = true
-        val ycMode = library.catalogSource == SongLibrary.CATALOG_SOURCE_YC
-        showDatabaseLoading(true, if (ycMode) "正在准备 YC 曲库..." else "正在初始化曲库...", null)
-        library.onCatalogProgress = ::showYcCatalogProgress
+        showDatabaseLoading(true, "正在初始化曲库...", null)
         io.execute {
             val cleanup = runCatching { LegacyStorageUpgrade.clearOldDownloads(stateDatabase) }
             if (cleanup.isFailure) {
@@ -569,14 +537,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val opened = runCatching {
-                if (!ycMode) CatalogAssets.install()
-                if (ycMode && !YcAccount.tryAutoLogin(applicationContext)) false
-                else library.muse.open()
+                CatalogAssets.install()
+                library.muse.open()
             }.onFailure { Log.e(TAG, "曲库初始化失败", it) }
-            // YC 曲库启动初始化成功后（含自动重登），同步在线状态长连接
-            if (ycMode) YcAccount.markCatalogActive(true)
             val ok = opened.getOrDefault(false)
-            val authFailed = ycMode && !YcAccount.loggedIn
             val bootstrapError = opened.exceptionOrNull()
 
             if (ok) {
@@ -589,7 +553,6 @@ class MainActivity : AppCompatActivity() {
             if (ok) warmRemoteBrowseCache(count)
             main.post {
                 if (isFinishing || isDestroyed) return@post
-                library.onCatalogProgress = null
                 databaseBootstrapRunning = false
                 if (ok) {
                     refreshLibrary {
@@ -598,18 +561,15 @@ class MainActivity : AppCompatActivity() {
                         val restored = currentSong ?: orderQueue?.firstOrNull()
                         if (restored != null) {
                             if (restored.isOpenList() || !restored.remote || restored.sourceSongNumber != null || restored.hasLocalFile()) play(restored)
-                        } else if (autoNext && !ycMode) {
+                        } else if (autoNext) {
                             playRandomLocalSong()
                         }
                         persistRuntimeState()
                         if (catalogRefreshPending) refreshCurrentCatalogPage()
                     }
-                } else if (authFailed) {
-                    // 不是网络/空间问题，纯粹缺登录态：给登录入口，而不是让用户反复点「重试」
-                    showDatabaseAuthFailure()
                 } else {
                     val reason = bootstrapError?.message.orEmpty().ifBlank { "未找到可用曲库" }
-                    showDatabaseLoadingFailure("曲库初始化失败：$reason", if (ycMode) ::restoreIgebaCatalog else null)
+                    showDatabaseLoadingFailure("曲库初始化失败：$reason")
                 }
             }
         }
@@ -620,49 +580,6 @@ class MainActivity : AppCompatActivity() {
         if (!update.cancel()) return
         showDatabaseLoading(true, "正在取消曲库更新…", null)
         IgebaApiClient.cancelCatalogRequests()
-    }
-
-    private fun showYcCatalogProgress(value: Int) {
-        main.post {
-            if (isFinishing || isDestroyed || !databaseBootstrapRunning) return@post
-            val message = if (value == 100) "YC 曲库索引已就绪" else "正在下载 YC 曲库索引... $value%"
-            showDatabaseLoading(true, message, value)
-        }
-    }
-
-    /** 更新 YC 索引并刷新浏览页。 */
-    private fun updateYcCatalog() {
-        if (databaseBootstrapRunning) { toast("曲库正在处理，请稍后重试"); return }
-        val catalog = library.muse as? YcIndexCatalog
-        if (catalog == null) { toast("当前曲库不是 YC 曲库"); return }
-        if (!YcAccount.loggedIn) {
-            showYcAccountDialog(afterLogin = ::updateYcCatalog)
-            return
-        }
-        databaseBootstrapRunning = true
-        showDatabaseLoading(true, "正在检查 YC 曲库更新…", null)
-        library.onCatalogProgress = ::showYcCatalogProgress
-        io.execute {
-            val ok = runCatching { catalog.refresh() }.getOrDefault(false)
-            val count = if (ok) catalog.songCount() else 0
-            main.post {
-                if (isFinishing || isDestroyed) return@post
-                library.onCatalogProgress = null
-                databaseBootstrapRunning = false
-                showDatabaseLoading(false, "", null)
-                if (!ok) {
-                    toast("YC 曲库更新失败，请检查网络")
-                    showSettingsSection(1, false)
-                    return@post
-                }
-                synchronized(browsePageCache) { browsePageCache.clear() }
-                synchronized(browseCountCache) { browseCountCache.clear() }
-                refreshLibrary {
-                    showSettingsSection(1, false)
-                    toast("YC 曲库已是最新，共 $count 首")
-                }
-            }
-        }
     }
 
     private fun updateIgebaCatalog() {
@@ -796,8 +713,6 @@ class MainActivity : AppCompatActivity() {
         SongOkDownloadManager.orderSnapshot = null
         SongOkDownloadManager.reclaimCache = null
         if (libraryDelegate.isInitialized()) library.muse.close()
-        // 退出前主动断开在线状态长连接，让服务端立即标记离线（否则要等 45 秒心跳超时）
-        YcPresence.stop()
         stateIo.shutdown()
         runCatching { stateIo.awaitTermination(2, TimeUnit.SECONDS) }
         if (::stateDatabase.isInitialized) stateDatabase.close()
@@ -3890,7 +3805,6 @@ class MainActivity : AppCompatActivity() {
     private fun songSource(song: Song, localFile: Boolean): String = when {
         localFile -> "local"
         song.isOpenList() -> "nas"
-        isYcSong(song) -> "yc"
         else -> "online"
     }
 
@@ -4778,8 +4692,6 @@ class MainActivity : AppCompatActivity() {
                 playLocalFile(song)
             } else if (song.isOpenList()) {
                 playOpenListSong(song)
-            } else if (isYcSong(song)) {
-                playYcSong(song)
             } else {
                 playbackPreparing = true
                 // 统一使用支持断点续传和下载地址重试的下载管理器。
@@ -4793,53 +4705,6 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             toast("播放失败：" + e.message)
-        }
-    }
-
-    /** 是否为 YC 曲库歌曲（yc: 命名空间） */
-    private fun isYcSong(song: Song): Boolean =
-        song.id?.startsWith("${YcCatalogIds.PREFIX}:song:") == true
-
-    /**
-     * YC 歌曲在线播放（流式解密，不落盘）。
-     *
-     * 流程：TCP 取直链 -> ExoPlayer + YcDataSource（读到的字节实时解密）-> 播放。
-     * 播放不扣点，扣点只发生在下载。
-     */
-    private fun playYcSong(song: Song, startPositionMs: Int = 0) {
-        val generation = playbackGeneration
-        playbackPreparing = true
-        player?.stopPlayback()
-        val songId = song.sourceSongNumber?.toLongOrNull()
-        if (songId == null || songId <= 0L) {
-            playbackPreparing = false
-            toast("歌曲编号无效，无法播放")
-            return
-        }
-        io.execute {
-            val result = runCatching {
-                // 服务端直链接口已强制鉴权：必须带当前登录 userId（未登录会抛异常）
-                val urls = YcAccount.songUrls(songId)
-                val original = urls.first.ifBlank { error("未取到原唱直链") }
-                original
-            }
-            main.post {
-                if (isFinishing || isDestroyed || generation != playbackGeneration || currentSong !== song) return@post
-                result.onSuccess { url ->
-                    setupPlayerListeners(song, startPositionMs, generation)
-                    player!!.setVideoURI(Uri.parse(url))
-                    if (playWhenPrepared) player!!.start()
-                }.onFailure {
-                    playbackPreparing = false
-                    toast("YC 歌曲加载失败：${it.message}")
-                    if (randomPlaybackActive && orderQueue!!.isEmpty()) {
-                        randomFailureStreak++
-                        playNext(allowRandom = randomFailureStreak < 3)
-                    } else {
-                        playNext()
-                    }
-                }
-            }
         }
     }
 
@@ -5270,7 +5135,7 @@ class MainActivity : AppCompatActivity() {
             startVocalIfReady()
             return
         }
-        val randomLocalAllowed = allowRandom && library.catalogSource != SongLibrary.CATALOG_SOURCE_YC
+        val randomLocalAllowed = allowRandom
         // 队列为空
         if (orderQueue!!.isEmpty()) {
             if (autoNext && randomLocalAllowed) {
@@ -6240,7 +6105,7 @@ class MainActivity : AppCompatActivity() {
                     song.singer,
                     song.category,
                     song.language,
-                    if (song.remote && !isYcSong(song)) "  下载" else "  点歌"
+                    if (song.remote) "  下载" else "  点歌"
                 )
             )
         }
@@ -8417,14 +8282,6 @@ class MainActivity : AppCompatActivity() {
             SettingsEntry(R.drawable.ott_ic_about_us, "i歌霸账号", IgebaAccount.session?.let { "已登录：${it.nickname}" } ?: "登录或注册自己的账号", "设置") {
                 showIgebaAccountDialog { showSettingsPage(false) }
             },
-            SettingsEntry(
-                R.drawable.ott_ic_about_us,
-                "YC 账号",
-                YcAccount.user?.let { "已登录：${it.account}　${it.groupLabel()}" } ?: "登录或注册 YC 账号",
-                "设置",
-            ) {
-                showYcAccountSettings()
-            },
             SettingsEntry(R.drawable.ott_ic_data_setting, "数据设置", "数据库、歌曲下载、歌曲文件相关设置") { showSettingsSection(1) },
             SettingsEntry(R.drawable.ott_ic_play, "播放设置", "播放器、视频窗口相关设置") { showSettingsSection(2) },
             SettingsEntry(R.drawable.ott_ic_sound, "声音设置") { showSoundSettingsDialog() },
@@ -8450,130 +8307,9 @@ class MainActivity : AppCompatActivity() {
         activeSettingsEntries.getOrNull(position)?.action?.invoke()
     }
 
-    private fun confirmCatalogAfterLogin(source: String) {
-        if (library.catalogSource == source) return
-        val name = if (source == SongLibrary.CATALOG_SOURCE_YC) "YC" else "i歌霸"
-        AlertDialog.Builder(this)
-            .setTitle("切换到${if (source == SongLibrary.CATALOG_SOURCE_YC) " YC" else "i歌霸"}曲库？")
-            .setMessage("$name 已登录。可以现在切换，也可以稍后在数据设置中切换。")
-            .setNegativeButton("保持当前曲库", null)
-            .setPositiveButton("切换") { _, _ -> applyCatalogSource(source) }
-            .create().showForTv()
-    }
-
     private fun showIgebaAccountDialog(onChanged: () -> Unit) {
         IgebaAccountDialog.show(this) {
             onChanged()
-            if (IgebaAccount.session != null) confirmCatalogAfterLogin(SongLibrary.CATALOG_SOURCE_IGEBA)
-        }
-    }
-
-    private fun showYcAccountSettings() {
-        val user = YcAccount.user
-        if (user == null || !YcAccount.loggedIn) {
-            showYcAccountDialog()
-            return
-        }
-        AlertDialog.Builder(this).setTitle("YC 账号")
-            .setMessage("当前账号：${user.account}\n${user.groupLabel()}")
-            .setPositiveButton("关闭", null)
-            .setNegativeButton("切换账号") { _, _ -> showYcAccountDialog() }
-            .create().showForTv()
-    }
-
-    private fun showYcAccountDialog(
-        onCancel: () -> Unit = {},
-        afterLogin: () -> Unit = {
-            showSettingsPage(false)
-            confirmCatalogAfterLogin(SongLibrary.CATALOG_SOURCE_YC)
-        },
-    ) {
-        YcLoginDialog.show(
-            this,
-            YcAccount.account,
-            YcAccount.remembered,
-        ) { result ->
-            if (isFinishing || isDestroyed) return@show
-            when (result) {
-                is YcLoginDialog.Result.LoggedIn -> {
-                    YcAccount.applyLogin(result.user)
-                    if (YcAccount.loggedIn) {
-                        if (result.credentialsSaved) toast("已登录：${result.user.account}　${result.user.groupLabel()}")
-                        else toast("YC 已登录，自动登录设置保存失败")
-                        afterLogin()
-                    } else {
-                        toast("YC 登录返回无效账号")
-                        onCancel()
-                    }
-                }
-                null -> onCancel()
-            }
-        }
-    }
-
-    /** 曲库来源切换：i歌霸目录 / YC 曲库。切换后重载索引并刷新浏览页。 */
-    private fun showCatalogSourceDialog() {
-        val sources = arrayOf(SongLibrary.CATALOG_SOURCE_IGEBA, SongLibrary.CATALOG_SOURCE_YC)
-        val labels = arrayOf("i歌霸目录（本地数据库）", "YC 曲库（服务端全量索引·在线播放）")
-        var pending = sources.indexOf(library.catalogSource).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("曲库来源")
-            .setSingleChoiceItems(labels, pending) { _, index -> pending = index }
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确认切换") { _, _ -> applyCatalogSource(sources[pending]) }
-            .create().showForTv()
-    }
-
-    /** 应用曲库来源并重载索引 */
-    private fun applyCatalogSource(source: String) {
-        if (source == library.catalogSource) return
-        if (databaseBootstrapRunning) {
-            toast("曲库正在处理，请稍后重试")
-            return
-        }
-        if (source == SongLibrary.CATALOG_SOURCE_IGEBA && IgebaAccount.session == null) {
-            IgebaAccountDialog.show(this) {
-                if (IgebaAccount.session != null) applyCatalogSource(source)
-            }
-            return
-        }
-        val yc = source == SongLibrary.CATALOG_SOURCE_YC
-        databaseBootstrapRunning = true
-        val candidate = library.createCatalog(source)
-        library.onCatalogProgress = ::showYcCatalogProgress
-        showDatabaseLoading(true, "正在切换曲库...", null)
-        io.execute {
-            val needsLogin = yc && !YcAccount.tryAutoLogin(applicationContext)
-            val opened = if (needsLogin) null else runCatching {
-                if (!yc) CatalogAssets.install()
-                check(candidate.open()) { "未找到可用曲库" }
-                candidate.songCount()
-            }.onFailure { Log.e(TAG, "切换曲库失败", it) }.getOrNull()
-            main.post {
-                if (isFinishing || isDestroyed) {
-                    candidate.close()
-                    return@post
-                }
-                library.onCatalogProgress = null
-                databaseBootstrapRunning = false
-                showDatabaseLoading(false, "", null)
-                if (opened == null) {
-                    candidate.close()
-                    if (needsLogin) showYcAccountDialog(afterLogin = { applyCatalogSource(source) })
-                    else toast("曲库加载失败，请检查网络后重试")
-                    return@post
-                }
-                val previous = library.activateCatalog(source, candidate)
-                // 曲库切换后同步在线状态长连接：仅 YC 曲库 + 已登录才保持连接
-                YcAccount.markCatalogActive(yc)
-                resetCatalogPlayback()
-                synchronized(browsePageCache) { browsePageCache.clear() }
-                synchronized(browseCountCache) { browseCountCache.clear() }
-                showSettingsSection(1, false)
-                toast("已切换到${if (yc) "YC 曲库" else "i歌霸目录"}，共 $opened 首")
-                io.execute { previous.close() }
-                refreshLibrary(null)
-            }
         }
     }
 
@@ -8631,25 +8367,11 @@ class MainActivity : AppCompatActivity() {
             1 -> listOf(
                 SettingsEntry(
                     R.drawable.ott_ic_data_upgrade,
-                    "曲库来源",
-                    if (library.catalogSource == SongLibrary.CATALOG_SOURCE_YC)
-                        "YC 曲库（服务端全量索引，在线解密播放）"
-                    else
-                        "i歌霸目录（本地数据库）",
-                    "切换",
-                ) {
-                    showCatalogSourceDialog()
-                },
-                SettingsEntry(
-                    R.drawable.ott_ic_data_upgrade,
                     "曲库",
-                    if (library.catalogSource == SongLibrary.CATALOG_SOURCE_YC)
-                        "YC 索引 ${library.muse.songCount()} 首  本地已下载 ${countDownloadedFiles()} 首"
-                    else
-                        "数据库 ${library.muse.songCount()} 首  本地已下载 ${countDownloadedFiles()} 首",
+                    "数据库 ${library.muse.songCount()} 首  本地已下载 ${countDownloadedFiles()} 首",
                     "更新",
                 ) {
-                    if (library.catalogSource == SongLibrary.CATALOG_SOURCE_YC) updateYcCatalog() else updateIgebaCatalog()
+                    updateIgebaCatalog()
                 },
                 SettingsEntry(R.drawable.ott_ic_data_setting,
                     if (store.downloadToOpenList) "网盘加歌" else "U盘加歌",
@@ -8788,10 +8510,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSaveSongDialog(song: Song) {
-        if (isYcSong(song)) {
-            toast("YC 曲库歌曲为在线解密播放，暂不支持保存到本地")
-            return
-        }
         AlertDialog.Builder(this).setTitle("保存歌曲到")
             .setItems(arrayOf("本地存储", "U盘存储", "OpenList 网盘")) { _, which ->
                 if (which == 2 && openListBrowser.config().server.isBlank()) {
@@ -9144,9 +8862,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showDatabaseLoadingFailure(message: String, fallback: (() -> Unit)? = null) {
-        showDatabaseLoading(true, "$message\n请检查网络或空间后重试", null, onCancel = fallback)
-        if (fallback != null) databaseCancelButton?.text = "改用 i歌霸曲库"
+    private fun showDatabaseLoadingFailure(message: String) {
+        showDatabaseLoading(true, "$message\n请检查网络或空间后重试", null)
         databaseLoadingOverlay?.apply {
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -9160,46 +8877,6 @@ class MainActivity : AppCompatActivity() {
             }
             requestFocus()
         }
-        if (fallback != null) linkCatalogRecoveryButtons()
-    }
-    private fun restoreIgebaCatalog() {
-        library.selectCatalogSource(SongLibrary.CATALOG_SOURCE_IGEBA)
-        // 退回 i歌霸曲库即断开在线状态长连接，不再占用服务端连接
-        YcAccount.markCatalogActive(false)
-        resetCatalogPlayback()
-        initializeDatabase()
-    }
-
-    /** YC 会话失效时，重新登录或回到本地 i歌霸目录。 */
-    private fun showDatabaseAuthFailure() {
-        showDatabaseLoading(
-            true,
-            "YC 曲库需要登录 YC 账号",
-            null,
-            onCancel = ::restoreIgebaCatalog,
-        )
-        databaseCancelButton?.text = "改用 i歌霸曲库"
-        databaseRetryButton?.apply {
-            visibility = View.VISIBLE
-            text = "登录 YC 账号"
-            setOnClickListener {
-                isEnabled = false
-                showYcAccountDialog(onCancel = ::showDatabaseAuthFailure, afterLogin = ::initializeDatabase)
-            }
-        }
-        linkCatalogRecoveryButtons()
-    }
-
-    private fun linkCatalogRecoveryButtons() {
-        val retry = databaseRetryButton ?: return
-        val fallback = databaseCancelButton ?: return
-        retry.isFocusableInTouchMode = true
-        fallback.isFocusableInTouchMode = true
-        retry.nextFocusUpId = fallback.id
-        retry.nextFocusDownId = fallback.id
-        fallback.nextFocusUpId = retry.id
-        fallback.nextFocusDownId = retry.id
-        retry.requestFocus()
     }
 
     // ===== 设置子功能 (新Tab版) =====
@@ -10296,7 +9973,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isSongReadyForQueue(song: Song): Boolean =
-        song.isOpenList() || isYcSong(song) || SongOkDownloadManager.isDownloaded(song) || song.hasLocalFile()
+        song.isOpenList() || SongOkDownloadManager.isDownloaded(song) || song.hasLocalFile()
 
     private fun addReadySongToQueue(song: Song) {
         if (orderQueue!!.contains(song)) return

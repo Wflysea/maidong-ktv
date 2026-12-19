@@ -132,7 +132,7 @@ internal class ExoPlaybackEngine(context: Context, private val audioOnly: Boolea
             KtvRenderersFactory(appContext, audio, recovery,
                 recovery.mode != PlaybackDecoderMode.SYSTEM && isSoftwareDecoderAvailable()))
             .setTrackSelector(KtvTrackSelector(appContext))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(YcDataSourceFactory(appContext),
+            .setMediaSourceFactory(DefaultMediaSourceFactory(appContext,
                 DefaultExtractorsFactory().setMatroskaExtractorFlags(
                     if (recovery.ignoreMatroskaCues) MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES else 0)))
             .build()
