@@ -584,7 +584,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateIgebaCatalog() {
         if (!IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED) {
-            toast("上游接口当前仅支持鸿蒙端更新，已禁用在线更新")
+            toast("曲库服务暂不支持本机在线更新，现有曲库可直接点歌使用")
             return
         }
         if (databaseBootstrapRunning) { toast("曲库正在处理，请稍后重试"); return }
@@ -640,7 +640,13 @@ class MainActivity : AppCompatActivity() {
                     if (currentTabIndex == 8 && browseMode == "settings_section") {
                         showSettingsSection(1, true)
                     }
-                    Toast.makeText(this, it.message ?: "曲库更新失败，已保留原曲库", Toast.LENGTH_LONG).show()
+                    val message = when (it) {
+                        is IgebaApiClient.CatalogUnsupportedException ->
+                            it.message ?: "曲库服务暂不支持本机在线更新，已保留现有曲库"
+                        is java.io.InterruptedIOException -> "已取消曲库更新"
+                        else -> "曲库更新暂不可用，已保留现有曲库，可直接点歌使用"
+                    }
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -8368,8 +8374,12 @@ class MainActivity : AppCompatActivity() {
                 SettingsEntry(
                     R.drawable.ott_ic_data_upgrade,
                     "曲库",
-                    "数据库 ${library.muse.songCount()} 首  本地已下载 ${countDownloadedFiles()} 首",
-                    "更新",
+                    if (IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED)
+                        "数据库 ${library.muse.songCount()} 首  本地已下载 ${countDownloadedFiles()} 首"
+                    else
+                        "内置 ${library.muse.songCount()} 首  在线更新暂不可用",
+                    if (IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED) "更新" else "不可用",
+                    enabled = IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED,
                 ) {
                     updateIgebaCatalog()
                 },

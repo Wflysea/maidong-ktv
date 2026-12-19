@@ -175,6 +175,60 @@ class IgebaCatalogUpdateTest {
         }
     }
 
+    @Test fun hongmengOnlyErrorBecomesFriendlyMessageWithoutRetry() {
+        val attempts = AtomicInteger()
+        val server = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
+        val worker = Thread {
+            while (!server.isClosed) {
+                val client = runCatching { server.accept() }.getOrNull() ?: break
+                client.use { socket ->
+                    val input = socket.getInputStream().buffered()
+                    fun readLine(): String = buildString {
+                        while (true) {
+                            val b = input.read()
+                            if (b < 0 || b == 10) break
+                            if (b != 13) append(b.toChar())
+                        }
+                    }
+                    readLine()
+                    var len = 0
+                    while (true) {
+                        val line = readLine()
+                        if (line.isEmpty()) break
+                        if (line.lowercase().startsWith("content-length:")) {
+                            len = line.substringAfter(':').trim().toInt()
+                        }
+                    }
+                    repeat(len) { input.read() }
+                    attempts.incrementAndGet()
+                    val body = JSONObject().put("Result", -1).put("Description", "请使用鸿蒙客户端.").toString()
+                        .toByteArray(Charsets.UTF_8)
+                    val head = "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n" +
+                        "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                    socket.getOutputStream().use {
+                        it.write(head.toByteArray(Charsets.US_ASCII))
+                        it.write(body)
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        val previous = IgebaApiClient.cloudUrlOverride
+        try {
+            IgebaApiClient.cloudUrlOverride = "http://127.0.0.1:${server.localPort}/cloud.php"
+            val error = assertThrows(IgebaApiClient.CatalogUnsupportedException::class.java) {
+                IgebaApiClient.tags()
+            }
+            assertTrue(error.message!!.contains("暂不支持"))
+            assertFalse(error.message!!.contains("鸿蒙"))
+            assertEquals(1, attempts.get())
+        } finally {
+            IgebaApiClient.cloudUrlOverride = previous
+            server.close()
+            worker.join(3000)
+        }
+    }
+
     @Test fun cancelledCatalogRequestAbortsWithoutSendingOrRetrying() {
         val calls = AtomicInteger()
         assertThrows(java.io.InterruptedIOException::class.java) {

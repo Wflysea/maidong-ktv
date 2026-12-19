@@ -19,6 +19,10 @@ object IgebaApiClient {
 
     internal class HttpStatusException(val statusCode: Int) : IOException("目录接口 HTTP $statusCode")
 
+    /** 上游仅放行鸿蒙客户端导致曲库接口不可用，属无法通过重试恢复的永久性错误。 */
+    internal class CatalogUnsupportedException :
+        IOException("曲库服务暂不支持本机在线更新，已保留现有曲库，可直接点歌使用")
+
     fun cancelCatalogRequests() {
         val snapshot = synchronized(activeCatalogConnections) { activeCatalogConnections.toList() }
         snapshot.forEach { runCatching { it.disconnect() } }
@@ -65,7 +69,10 @@ object IgebaApiClient {
                 IgebaAccount.receive(connection)
                 val result = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
                 if (result.has("Result") && result.optInt("Result") < 0) {
-                    throw IOException(result.optString("Description", "歌源拒绝请求"))
+                    val description = result.optString("Description", "歌源拒绝请求")
+                    // 上游对非鸿蒙客户端返回“请使用鸿蒙客户端.”，属永久性拒绝，转成清晰文案且不再重试。
+                    if (description.contains("鸿蒙")) throw CatalogUnsupportedException()
+                    throw IOException(description)
                 }
                 return result
             } catch (error: InterruptedIOException) {
@@ -77,7 +84,8 @@ object IgebaApiClient {
                 throw error
             } catch (error: IOException) {
                 if (isCancelled()) throw InterruptedIOException("已取消曲库更新")
-                if (attempt >= maxAttempts || error.message?.contains("鸿蒙") == true) throw error
+                // 鸿蒙限制等永久性错误立即抛出，避免重复请求无意义地等待。
+                if (attempt >= maxAttempts || error is CatalogUnsupportedException) throw error
                 lastError = error
                 runCatching { Thread.sleep(400L * attempt) }
             } finally {

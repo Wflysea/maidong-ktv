@@ -10,7 +10,9 @@ import java.util.Locale
 
 /** 目录更新按语种分片读取公开接口，失败时保留上一份 i歌霸快照。 */
 object IgebaCatalogBootstrapper {
-    const val CATALOG_UPDATE_SUPPORTED = true
+    // 上游 GET_SONGS 接口对非鸿蒙客户端一致性返回“请使用鸿蒙客户端”，在线更新不可用。
+    // 置灰设置页入口并保留内置曲库；待上游开放兼容接口后再恢复为 true。
+    const val CATALOG_UPDATE_SUPPORTED = false
     val manifestUrl: String get() = IgebaApiClient.CLOUD_URL
     private const val SIZE = 1000
     private val chars by lazy { JSONObject(CatalogAssets.pinyinChars()) }
