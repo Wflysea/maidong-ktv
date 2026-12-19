@@ -67,6 +67,29 @@ class IgebaCatalogUpdateTest {
         }
     }
 
+    @Test fun incrementalReusesOnlyLanguagesWithUnchangedFingerprint() {
+        val remote = linkedMapOf(
+            "国语" to "20051924|64060",
+            "粤语" to "10000001|10354",
+            "英语" to "30000001|2108",
+        )
+        // 旧库无指纹（预置库/首次）：全部重拉，不复用。
+        assertEquals(emptySet<String>(), IgebaCatalogBootstrapper.reusableLanguages(remote, null))
+        // 国语、粤语指纹未变，英语总数变化→需重拉；新增的日语旧库没有→需重拉。
+        val local = linkedMapOf(
+            "国语" to "20051924|64060",
+            "粤语" to "10000001|10354",
+            "英语" to "30000001|2000",
+        )
+        assertEquals(setOf("国语", "粤语"), IgebaCatalogBootstrapper.reusableLanguages(remote, local))
+        // 首歌编号变化（语种内有增删）同样触发重拉。
+        val shifted = linkedMapOf("国语" to "20051888|64060")
+        assertEquals(emptySet<String>(), IgebaCatalogBootstrapper.reusableLanguages(
+            mapOf("国语" to "20051924|64060"), shifted))
+        // 全部一致时全部复用。
+        assertEquals(remote.keys, IgebaCatalogBootstrapper.reusableLanguages(remote, remote))
+    }
+
     @Test fun fullCatalogPagingUsesSafePageSizeAndStableOrder() {
         // 上游对 PageSize ≥ 300 返回 403；全库按语种翻页须用小页 + 歌名排序，避免漏项/重复。
         val recorded = CopyOnWriteArrayList<JSONObject>()
@@ -215,6 +238,9 @@ class IgebaCatalogUpdateTest {
             IgebaApiClient.cloudUrlOverride = "http://127.0.0.1:${server.localPort}/cloud.php"
             val info = IgebaCatalogBootstrapper.checkRemoteCatalog()
             assertEquals(mapOf("国语" to 64060, "粤语" to 10354), info.languageCounts)
+            // 增量指纹：国语含首歌编号与总数；粤语首条缺编号时编号段为空。
+            assertEquals("20051924|64060", info.languageFingerprints["国语"])
+            assertEquals("|10354", info.languageFingerprints["粤语"])
             val fingerprints = JSONArray(info.version)
             val cantonese = (0 until fingerprints.length())
                 .map { fingerprints.getJSONArray(it) }

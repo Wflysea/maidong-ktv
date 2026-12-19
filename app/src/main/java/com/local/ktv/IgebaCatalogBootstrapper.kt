@@ -23,6 +23,8 @@ object IgebaCatalogBootstrapper {
         val version: String,
         val languageCounts: Map<String, Int>,
         val rankPackages: List<JSONObject>,
+        // 每个语种的增量指纹：head 歌曲编号 + 总数。未变化的语种可直接复用本地数据。
+        val languageFingerprints: Map<String, String> = emptyMap(),
     )
 
     internal fun checkRemoteCatalog(isCancelled: () -> Boolean = { false }): RemoteCatalogInfo {
@@ -30,6 +32,7 @@ object IgebaCatalogBootstrapper {
         require(languages.isNotEmpty()) { "未获取到曲库语种目录" }
         val counts = linkedMapOf<String, Int>()
         val fingerprints = sortedMapOf<String, JSONArray>()
+        val langFp = linkedMapOf<String, String>()
         for (language in languages) {
             val filter = JSONObject().put("LanguageName", language)
             val page = readPage(IgebaApiClient.songs(1, 1, filter, isCancelled), 1)
@@ -37,6 +40,8 @@ object IgebaCatalogBootstrapper {
             val head = if (page.total == 0) "" else songNumber(page.rows.getJSONObject(0))
             counts[language] = page.total
             fingerprints[language] = JSONArray().put(language).put(head ?: JSONObject.NULL).put(page.total)
+            // 指纹含歌名排序下的首歌编号与总数，任一变化都需要重拉该语种。
+            langFp[language] = "${head ?: ""}|${page.total}"
         }
         check(counts.values.any { it > 0 }) { "远端曲库列表为空" }
         val ranks = readRankPackages(IgebaApiClient.packages(4, 1, SIZE, isCancelled))
@@ -44,7 +49,7 @@ object IgebaCatalogBootstrapper {
         for (rank in ranks) {
             rankStamp.put(JSONArray().put(rowId(rank, "RankId")).put(rank.optString("RankTitle")))
         }
-        return RemoteCatalogInfo(JSONArray(fingerprints.values).put(rankStamp).toString(), counts, ranks)
+        return RemoteCatalogInfo(JSONArray(fingerprints.values).put(rankStamp).toString(), counts, ranks, langFp)
     }
 
     fun checkRemoteVersion(): String = checkRemoteCatalog().version
@@ -62,6 +67,32 @@ object IgebaCatalogBootstrapper {
                 if (it.moveToFirst()) it.getString(0) else null
             }
         } finally { db.close() }
+    }
+
+    /** 读取旧库中已持久化的每个语种指纹，供增量更新比对；旧库没有指纹时返回 null 触发全量。 */
+    private fun localLanguageFingerprints(file: File): Map<String, String>? {
+        if (!file.isFile) return null
+        val db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        return try {
+            val result = linkedMapOf<String, String>()
+            db.rawQuery("SELECT key,value FROM meta WHERE key LIKE 'langfp:%'", emptyArray()).use { c ->
+                while (c.moveToNext()) result[c.getString(0).removePrefix("langfp:")] = c.getString(1)
+            }
+            result.takeIf { it.isNotEmpty() }
+        } catch (_: Throwable) {
+            null // 旧库结构不兼容（如预置库无 langfp），回退全量重建
+        } finally { db.close() }
+    }
+
+    private fun langFingerprintKey(language: String) = "langfp:$language"
+
+    /** 纯增量判定：新指纹与旧指纹相同的语种可复用本地数据；旧指纹缺失（null）时全部重拉。 */
+    internal fun reusableLanguages(
+        remote: Map<String, String>,
+        local: Map<String, String>?,
+    ): Set<String> {
+        if (local == null) return emptySet()
+        return remote.filter { (lang, fp) -> local[lang] == fp }.keys.toSet()
     }
 
     fun download(onProgress: (Int) -> Unit): Result<File> = download(onProgress, null)
@@ -89,6 +120,10 @@ object IgebaCatalogBootstrapper {
         val info = prechecked ?: checkRemoteCatalog(isCancelled)
         report(1)
         val target = AppPaths.databaseFile
+        // 增量：旧库存在且带有指纹时，指纹未变的语种直接复用其本地数据，只重拉变化的语种。
+        val oldFingerprints = localLanguageFingerprints(target)
+        val reusable = reusableLanguages(info.languageFingerprints, oldFingerprints)
+        val incremental = reusable.isNotEmpty()
         val temporary = File(target.parentFile, "igeba_catalog.sync")
         fun cleanupTemporaryFiles() {
             temporary.delete()
@@ -102,22 +137,43 @@ object IgebaCatalogBootstrapper {
             try {
                 runCatching { db.execSQL("PRAGMA temp_store=MEMORY") }
                 schema(db)
+                if (incremental) db.execSQL("ATTACH DATABASE '${target.absolutePath.replace("'", "''")}' AS old")
                 val singerNames = linkedMapOf<String, String>()
                 db.beginTransaction()
                 try {
                     var songOrder = 0
                     val languageCount = info.languageCounts.size
                     info.languageCounts.entries.forEachIndexed { langIndex, (language, expectedCount) ->
-                        val filter = JSONObject().put("LanguageName", language)
-                        pageAll(
-                            request = { page -> IgebaApiClient.songs(page, SIZE, filter, isCancelled) },
-                            isCancelled = isCancelled,
-                            key = "SongNumber",
-                            expectedCount = expectedCount,
-                        ) { row, _, page, pages ->
-                            putSong(db, row, songOrder++)
-                            val fraction = (langIndex + page.toDouble() / pages) / languageCount
-                            report((fraction * 55.0).toInt().coerceIn(1, 55))
+                        if (language in reusable) {
+                            // 指纹未变：整段复用旧库歌曲，仅把 sort_no 平移到新起点，保持语种内顺序。
+                            // 只拷语种歌曲（sort_no<1e6），排除高位区段的歌单/榜单歌曲，避免平移后主键冲突。
+                            val oldMin = db.rawQuery(
+                                "SELECT MIN(sort_no) FROM old.source_songs WHERE language=? AND sort_no<1000000",
+                                arrayOf(language)
+                            ).use { if (it.moveToFirst() && !it.isNull(0)) it.getInt(0) else songOrder }
+                            db.execSQL(
+                                "INSERT INTO source_songs(number,name,singer,language,filename,version,duration," +
+                                    "voice_channel,pinyin,pinyin_full,name_len,sort_no,album) " +
+                                    "SELECT number,name,singer,language,filename,version,duration," +
+                                    "voice_channel,pinyin,pinyin_full,name_len,(? + sort_no - ?),album " +
+                                    "FROM old.source_songs WHERE language=? AND sort_no<1000000",
+                                arrayOf(songOrder.toString(), oldMin.toString(), language)
+                            )
+                            songOrder += expectedCount
+                            checkNotCancelled(isCancelled)
+                            report(((langIndex + 1) * 100 / languageCount).coerceIn(1, 55))
+                        } else {
+                            val filter = JSONObject().put("LanguageName", language)
+                            pageAll(
+                                request = { page -> IgebaApiClient.songs(page, SIZE, filter, isCancelled) },
+                                isCancelled = isCancelled,
+                                key = "SongNumber",
+                                expectedCount = expectedCount,
+                            ) { row, _, page, pages ->
+                                putSong(db, row, songOrder++)
+                                val fraction = (langIndex + page.toDouble() / pages) / languageCount
+                                report((fraction * 55.0).toInt().coerceIn(1, 55))
+                            }
                         }
                     }
                     report(55)
@@ -191,8 +247,14 @@ object IgebaCatalogBootstrapper {
                     insert(db,"meta",ContentValues().apply { put("key","provider"); put("value","igeba") })
                     insert(db,"meta",ContentValues().apply { put("key","schema_version"); put("value","1") })
                     insert(db,"meta",ContentValues().apply { put("key","remote_version"); put("value",info.version) })
+                    info.languageFingerprints.forEach { (language, fp) ->
+                        insert(db,"meta",ContentValues().apply {
+                            put("key", langFingerprintKey(language)); put("value", fp)
+                        })
+                    }
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
+                if (incremental) runCatching { db.execSQL("DETACH DATABASE old") }
                 checkNotCancelled(isCancelled)
                 db.rawQuery("PRAGMA integrity_check", null).use {
                     check(it.moveToFirst() && it.getString(0) == "ok") { "新目录校验失败" }
