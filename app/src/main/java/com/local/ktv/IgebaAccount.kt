@@ -108,66 +108,82 @@ internal object IgebaAccount {
         }
     }
 
+    /** 一条连接候选：目标 URL + 是否用域名 Host（IP 直连时需要）。 */
+    private data class Endpoint(val url: String, val host: String?)
+
+    /**
+     * 候选地址：域名优先；若电视 DNS 解析异常，回退到已知 IP 直连。
+     * IP 直连必须显式携带 Host 头，否则服务端虚拟主机匹配不到。
+     */
+    private fun loginEndpoints(url: String): List<Endpoint> {
+        if (!url.equals(IgebaApiClient.ADDRESS_URL, ignoreCase = true)) return listOf(Endpoint(url, null))
+        return listOf(
+            Endpoint(url, null),
+            Endpoint("http://47.103.101.98/telnet.php", "app.ige8.net"),
+        )
+    }
+
     private fun request(url: String, version: String, command: String, params: JSONObject,
                         jar: CookieManager = registrationCookies): JSONObject {
-        val target = URL(url)
         val form = linkedMapOf("VER" to version, "CMD" to command, "PARAMS" to params.toString())
         val body = form.entries.joinToString("&") {
             URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
         }.toByteArray(Charsets.UTF_8)
-        // 电视的网络环境偶发 DNS/连接抖动。对网络异常与 5xx/429 做指数退避重试，
-        // 避免一次超时就报"账号服务 HTTP 错误"。
-        val attempts = LOGIN_MAX_ATTEMPTS
+        val endpoints = loginEndpoints(url)
         var lastError: Throwable? = null
-        repeat(attempts) { attempt ->
-            val connection = target.openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = "POST"
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 20_000
-                connection.readTimeout = 45_000
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                connection.setRequestProperty("User-Agent", IgebaApiClient.USER_AGENT)
-                jar.get(target.toURI(), emptyMap()).forEach { (key, values) ->
-                    if (key.equals("Cookie", true)) connection.setRequestProperty(key, values.joinToString("; "))
-                }
-                connection.setFixedLengthStreamingMode(body.size)
-                connection.outputStream.use { it.write(body) }
-                val status = connection.responseCode
-                if (status !in 200..299) {
-                    if (BuildConfig.DEBUG && command == "DO_LOGIN") {
-                        val type = connection.contentType?.substringBefore(';')?.take(80)
-                        val server = connection.getHeaderField("Server")?.take(80)
-                        android.util.Log.w(
-                            "IgebaLogin",
-                            "host=${connection.url.host} status=$status type=$type server=$server " +
-                                "proxy=${connection.usingProxy()} attempt=${attempt + 1}"
-                        )
+        val diagnostics = StringBuilder()
+        // 每条候选地址各尝试若干次；域名超时后立刻切 IP 直连，避免死等。
+        for (endpoint in endpoints) {
+            val target = URL(endpoint.url)
+            repeat(LOGIN_MAX_ATTEMPTS) { attempt ->
+                val connection = target.openConnection() as HttpURLConnection
+                try {
+                    connection.requestMethod = "POST"
+                    connection.instanceFollowRedirects = false
+                    connection.connectTimeout = 10_000
+                    connection.readTimeout = 25_000
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                    connection.setRequestProperty("User-Agent", IgebaApiClient.USER_AGENT)
+                    endpoint.host?.let { connection.setRequestProperty("Host", it) }
+                    jar.get(target.toURI(), emptyMap()).forEach { (key, values) ->
+                        if (key.equals("Cookie", true)) connection.setRequestProperty(key, values.joinToString("; "))
                     }
-                    lastError = IOException("账号服务 HTTP $status（第 ${attempt + 1} 次），请检查网络后重试")
-                    if (shouldRetryStatus(status) && attempt < attempts - 1) {
-                        Thread.sleep(600L * (attempt + 1))
-                        return@repeat
+                    connection.setFixedLengthStreamingMode(body.size)
+                    connection.outputStream.use { it.write(body) }
+                    val status = connection.responseCode
+                    if (status !in 200..299) {
+                        lastError = IOException("账号服务 HTTP $status")
+                        diagnostics.append("${target.host}:HTTP$status; ")
+                        if (shouldRetryStatus(status) && attempt < LOGIN_MAX_ATTEMPTS - 1) {
+                            Thread.sleep(400L * (attempt + 1))
+                            return@repeat
+                        }
+                        throw lastError!!
                     }
-                    throw lastError!!
+                    jar.put(target.toURI(), connection.headerFields.filterKeys { it != null })
+                    return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                } catch (error: Throwable) {
+                    if (error is IOException || error is java.net.SocketTimeoutException) {
+                        lastError = error
+                        val kind = when (error) {
+                            is java.net.SocketTimeoutException -> "超时"
+                            is java.net.ConnectException -> "拒绝"
+                            is java.net.UnknownHostException -> "DNS失败"
+                            else -> "网络异常"
+                        }
+                        if (diagnostics.length < 120) diagnostics.append("${target.host}:$kind; ")
+                        if (attempt < LOGIN_MAX_ATTEMPTS - 1) {
+                            Thread.sleep(400L * (attempt + 1))
+                            return@repeat
+                        }
+                    } else throw error
+                } finally {
+                    connection.disconnect()
                 }
-                jar.put(target.toURI(), connection.headerFields.filterKeys { it != null })
-                return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-            } catch (error: Throwable) {
-                if (error is IOException || error is java.net.SocketTimeoutException) {
-                    lastError = error
-                    if (attempt < attempts - 1) {
-                        Thread.sleep(600L * (attempt + 1))
-                        return@repeat
-                    }
-                }
-                throw error
-            } finally {
-                connection.disconnect()
             }
         }
-        throw IOException("账号服务连接失败，请检查网络：${lastError?.message ?: "未知错误"}")
+        throw IOException("连接i歌霸失败[${diagnostics.toString().trimEnd(';', ' ')}]，请检查电视网络或换手机热点")
     }
 
     fun login(account: String, password: String, remember: Boolean = false): Session {
