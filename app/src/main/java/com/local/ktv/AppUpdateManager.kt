@@ -11,10 +11,12 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Gitee Release based in-app updater. */
+/** 线上分发页驱动的应用内更新器（update.json + 线上 APK 直链）。 */
 object AppUpdateManager {
-    private const val LATEST_RELEASE_API =
-        "https://gitee.com/api/v5/repos/yangyachao-X/maidong-ktv/releases/latest"
+    // update.json 与 APK 直链都需要 sharecode 鉴权，否则返回 403。
+    private const val UPDATE_BASE = "https://a5f2a16ce030c490a.app.workbuddy.host"
+    private const val SHARE_CODE = "GUFZXEQKCW"
+    private val LATEST_RELEASE_API = "$UPDATE_BASE/update.json?sharecode=$SHARE_CODE"
 
     data class Release(
         val version: String,
@@ -27,34 +29,25 @@ object AppUpdateManager {
     fun check(currentVersion: String, result: (Result<Release?>) -> Unit) {
         Thread({
             result(runCatching {
-                val json = getText(LATEST_RELEASE_API)
-                val root = JSONObject(json)
-                val version = root.optString("tag_name").trim().removePrefix("v")
-                val assets = root.optJSONArray("assets")
-                var apkUrl = ""
-                var apkName = ""
-                if (assets != null) {
-                    for (index in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(index) ?: continue
-                        val name = asset.optString("name")
-                        val url = asset.optString("browser_download_url")
-                        if (name.endsWith(".apk", ignoreCase = true) || url.contains(".apk", ignoreCase = true)) {
-                            apkName = name.ifBlank { "maidong-ktv-$version.apk" }
-                            apkUrl = url
-                            break
-                        }
-                    }
-                }
-                if (version.isBlank() || apkUrl.isBlank() || compareVersions(version, currentVersion) <= 0) null
-                else Release(
-                    version = version,
-                    title = root.optString("name").ifBlank { "麦动 KTV $version" },
-                    notes = root.optString("body"),
-                    apkUrl = apkUrl,
-                    apkName = apkName,
-                )
+                parseRelease(getText(LATEST_RELEASE_API), currentVersion)
             })
-        }, "gitee-update-check").start()
+        }, "update-check").start()
+    }
+
+    /** 解析线上 update.json；无新版本或字段不全时返回 null。纯函数，便于单元测试。 */
+    internal fun parseRelease(json: String, currentVersion: String): Release? {
+        val root = JSONObject(json)
+        val version = root.optString("version").trim().removePrefix("v")
+        val apkUrl = root.optString("apkUrl").trim()
+        if (version.isBlank() || apkUrl.isBlank() || compareVersions(version, currentVersion) <= 0) return null
+        val apkName = root.optString("apkName").trim().ifBlank { "maidong-ktv-$version-arm.apk" }
+        return Release(
+            version = version,
+            title = root.optString("name").ifBlank { "麦动 KTV $version" },
+            notes = root.optString("notes"),
+            apkUrl = apkUrl,
+            apkName = apkName,
+        )
     }
 
     fun download(
@@ -105,7 +98,7 @@ object AppUpdateManager {
                 require(partial.renameTo(target)) { "无法保存安装包" }
                 target
             })
-        }, "gitee-update-download").start()
+        }, "update-download").start()
     }
 
     /**
