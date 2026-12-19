@@ -18,7 +18,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.local.ktv.tvfix"
+        applicationId "com.local.ktv"
         minSdk 21
         externalNativeBuild {
             ndkBuild {
@@ -29,8 +29,8 @@ android {
             }
         }
         targetSdk 25
-        versionCode 25
-        versionName "3.0.3"
+        versionCode 26
+        versionName "3.0.4"
 
     }
 
@@ -49,8 +49,8 @@ android {
 
     buildTypes {
         release {
-            // 正式版面向 32/64 位 ARM 电视盒子。
-            ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
+            // 正式版面向 ARM 与 x86 架构的智能电视/盒子，覆盖安装时架构配置保持固定。
+            ndk { abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64" }
             minifyEnabled true
             shrinkResources true
             signingConfig signingConfigs.release
