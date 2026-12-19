@@ -49,8 +49,9 @@ android {
 
     buildTypes {
         release {
-            // 正式版面向 ARM 与 x86 架构的智能电视/盒子，覆盖安装时架构配置保持固定。
-            ndk { abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64" }
+            // 正式版只面向 ARM 架构的智能电视/盒子（绝大多数设备），体积更小、推送更稳；
+            // 不再构建全架构版。debug 仍保留 x86 仅供内部模拟器测试，不对外分发。
+            ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
             minifyEnabled true
             shrinkResources true
             signingConfig signingConfigs.release
