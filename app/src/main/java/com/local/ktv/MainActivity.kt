@@ -3812,19 +3812,29 @@ class MainActivity : AppCompatActivity() {
     private fun remoteIgebaLoginPairingError(): LocalRemoteServer.ApiResponse =
         remoteError(403, "IGEBA_LOGIN_PAIRING_REQUIRED", "请在电视上重新打开扫码登录二维码并扫码")
 
-    /** 扫码登录：手机端下发账号密码，电视端执行登录并加密保存会话。 */
+    /** 扫码登录：手机端跨域登录 i歌霸后下发 UserKey，电视端直接导入会话（无需连 app.ige8.net）。 */
     private fun remoteIgebaLogin(json: JSONObject): LocalRemoteServer.ApiResponse {
         val pairing = json.optString("pairing")
         if (!igebaLoginSession.startSave(pairing)) return remoteIgebaLoginPairingError()
+        val userKey = json.optString("userKey").trim()
+        val userId = json.optLong("userId", 0)
+        val nickname = json.optString("nickname")
+        // 回退：旧版手机页面只下发账号密码，由电视端登录（电视网络可能连不上，仅兼容用）。
         val account = json.optString("account").trim()
         val password = json.optString("password")
         val remember = json.optBoolean("remember", true)
-        if (account.isEmpty() || password.isEmpty()) {
-            igebaLoginSession.releaseSave(pairing)
-            return remoteError(400, "IGEBA_CREDENTIALS_REQUIRED", "请输入账号和密码")
+        if (userKey.isEmpty() || userId <= 0) {
+            if (account.isEmpty() || password.isEmpty()) {
+                igebaLoginSession.releaseSave(pairing)
+                return remoteError(400, "IGEBA_CREDENTIALS_REQUIRED", "请重新扫码登录")
+            }
         }
         return try {
-            val session = IgebaAccount.login(account, password, remember)
+            val session = if (userKey.isNotEmpty() && userId > 0) {
+                IgebaAccount.loginWithImportedKey(userId, nickname, userKey)
+            } else {
+                IgebaAccount.login(account, password, remember)
+            }
             if (!igebaLoginSession.finishSave(pairing) { }) {
                 return remoteIgebaLoginPairingError()
             }

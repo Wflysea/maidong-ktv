@@ -186,6 +186,29 @@ internal object IgebaAccount {
         return value
     }
 
+    /**
+     * 手机扫码代登录：手机端已跨域向 i歌霸完成 DO_LOGIN 并拿到 UserKey/UserId，
+     * 这里直接导入会话，电视无需再连 app.ige8.net（电视网络常连不上该主机）。
+     * 取址接口不依赖 Cookie，账号权益由 UserId 决定，因此空 Cookie jar 即可。
+     */
+    @Synchronized fun loginWithImportedKey(userId: Long, nickname: String, userKey: String): Session {
+        val value = parseImportedCredential(userId, nickname, userKey)
+        val jar = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)
+        generation++
+        persist(value, jar, null)
+        session = value
+        cookies = jar
+        credentials = null
+        return value
+    }
+
+    /** 纯校验：手机端下发的登录凭据是否可用于导入会话。 */
+    internal fun parseImportedCredential(userId: Long, nickname: String, userKey: String): Session {
+        require(userId > 0) { "账号编号无效" }
+        require(userKey.isNotBlank()) { "缺少 UserKey，请重新扫码登录" }
+        return Session(userId, nickname.ifBlank { "i歌霸用户" })
+    }
+
     private fun authenticate(account: String, password: String, jar: CookieManager): Session {
         val params = JSONObject().put("UserName", account.trim()).put("Password", password)
             .put("ExeInfos", JSONObject().put("MaidongKTV", BuildConfig.VERSION_NAME).toString())

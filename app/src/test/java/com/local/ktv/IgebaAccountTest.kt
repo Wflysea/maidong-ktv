@@ -28,4 +28,22 @@ class IgebaAccountTest {
             IgebaAccount.parseSession(JSONObject().put("Result", 1))
         }
     }
+    @Test fun importedCredentialKeepsIdentity() {
+        assertEquals(IgebaAccount.Session(355071, "搞怪de玉女"),
+            IgebaAccount.parseImportedCredential(355071, "搞怪de玉女", "73D9A150"))
+    }
+    @Test fun importedCredentialDefaultsNickname() {
+        assertEquals(IgebaAccount.Session(355071, "i歌霸用户"),
+            IgebaAccount.parseImportedCredential(355071, "", "73D9A150"))
+    }
+    @Test fun importedCredentialRejectsInvalidUserId() {
+        assertThrows(IllegalArgumentException::class.java) {
+            IgebaAccount.parseImportedCredential(0, "用户", "73D9A150")
+        }
+    }
+    @Test fun importedCredentialRejectsBlankUserKey() {
+        assertThrows(IllegalArgumentException::class.java) {
+            IgebaAccount.parseImportedCredential(355071, "用户", "  ")
+        }
+    }
 }
