@@ -276,6 +276,11 @@ object IgebaCatalogBootstrapper {
                     insert(db,"meta",ContentValues().apply { put("key","provider"); put("value","igeba") })
                     insert(db,"meta",ContentValues().apply { put("key","schema_version"); put("value","1") })
                     insert(db,"meta",ContentValues().apply { put("key","remote_version"); put("value",info.version) })
+                    // 在线重建的库标记为当前内置代次，避免下次启动时被 APK 内置库误判为旧库而回退。
+                    insert(db,"meta",ContentValues().apply {
+                        put("key", CatalogAssets.META_GENERATION)
+                        put("value", CatalogAssets.BUILTIN_GENERATION.toString())
+                    })
                     info.languageFingerprints.forEach { (language, fp) ->
                         insert(db,"meta",ContentValues().apply {
                             put("key", langFingerprintKey(language)); put("value", fp)
