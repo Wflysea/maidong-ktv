@@ -69,22 +69,43 @@ object IgebaCatalogBootstrapper {
         } finally { db.close() }
     }
 
-    /** 读取旧库中已持久化的每个语种指纹，供增量更新比对；旧库没有指纹时返回 null 触发全量。 */
-    private fun localLanguageFingerprints(file: File): Map<String, String>? {
+    /** 读取旧库中已持久化的每个语种指纹与 sort_no 区间。两者缺一即返回 null，回退全量重建。 */
+    private fun localLanguageFingerprints(file: File): LocalSegments? {
         if (!file.isFile) return null
         val db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
         return try {
-            val result = linkedMapOf<String, String>()
+            val fps = linkedMapOf<String, String>()
             db.rawQuery("SELECT key,value FROM meta WHERE key LIKE 'langfp:%'", emptyArray()).use { c ->
-                while (c.moveToNext()) result[c.getString(0).removePrefix("langfp:")] = c.getString(1)
+                while (c.moveToNext()) fps[c.getString(0).removePrefix("langfp:")] = c.getString(1)
             }
-            result.takeIf { it.isNotEmpty() }
+            if (fps.isEmpty()) return null
+            val segments = linkedMapOf<String, Pair<Int, Int>>()
+            db.rawQuery("SELECT key,value FROM meta WHERE key LIKE 'langseg:%'", emptyArray()).use { c ->
+                while (c.moveToNext()) {
+                    val parts = c.getString(1).split('|')
+                    if (parts.size == 2) {
+                        val start = parts[0].toIntOrNull() ?: continue
+                        val width = parts[1].toIntOrNull() ?: continue
+                        segments[c.getString(0).removePrefix("langseg:")] = start to width
+                    }
+                }
+            }
+            // 只有指纹与区间同时齐全的语种才能安全复用。
+            val usable = fps.filterKeys { it in segments }
+            LocalSegments(usable, segments).takeIf { it.fingerprints.isNotEmpty() }
         } catch (_: Throwable) {
-            null // 旧库结构不兼容（如预置库无 langfp），回退全量重建
+            null // 旧库结构不兼容（如预置库无 langfp/langseg），回退全量重建
         } finally { db.close() }
     }
 
+    /** 旧库语种指纹 + 该语种歌曲占用的 sort_no 区间[start, start+width)。 */
+    private data class LocalSegments(
+        val fingerprints: Map<String, String>,
+        val segments: Map<String, Pair<Int, Int>>,
+    )
+
     private fun langFingerprintKey(language: String) = "langfp:$language"
+    private fun langSegmentKey(language: String) = "langseg:$language"
 
     /** 纯增量判定：新指纹与旧指纹相同的语种可复用本地数据；旧指纹缺失（null）时全部重拉。 */
     internal fun reusableLanguages(
@@ -121,8 +142,9 @@ object IgebaCatalogBootstrapper {
         report(1)
         val target = AppPaths.databaseFile
         // 增量：旧库存在且带有指纹时，指纹未变的语种直接复用其本地数据，只重拉变化的语种。
-        val oldFingerprints = localLanguageFingerprints(target)
-        val reusable = reusableLanguages(info.languageFingerprints, oldFingerprints)
+        val oldSegments = localLanguageFingerprints(target)
+        val reusable = reusableLanguages(info.languageFingerprints, oldSegments?.fingerprints)
+            .filter { it in (oldSegments?.segments ?: emptyMap()) }.toSet()
         val incremental = reusable.isNotEmpty()
         val temporary = File(target.parentFile, "igeba_catalog.sync")
         fun cleanupTemporaryFiles() {
@@ -144,22 +166,24 @@ object IgebaCatalogBootstrapper {
                     var songOrder = 0
                     val languageCount = info.languageCounts.size
                     info.languageCounts.entries.forEachIndexed { langIndex, (language, expectedCount) ->
+                        val segmentStart = songOrder
                         if (language in reusable) {
-                            // 指纹未变：整段复用旧库歌曲，仅把 sort_no 平移到新起点，保持语种内顺序。
-                            // 只拷语种歌曲（sort_no<1e6），排除高位区段的歌单/榜单歌曲，避免平移后主键冲突。
-                            val oldMin = db.rawQuery(
-                                "SELECT MIN(sort_no) FROM old.source_songs WHERE language=? AND sort_no<1000000",
-                                arrayOf(language)
-                            ).use { if (it.moveToFirst() && !it.isNull(0)) it.getInt(0) else songOrder }
+                            // 指纹未变：按旧库持久化的 sort_no 区间整段复用，把区间平移到新起点。
+                            // 不能按 language 字段筛选——上游 LanguageName 可能是“国语,彝语”这类复合值，
+                            // 按字段精确匹配会漏掉这些歌；按 [oldStart, oldStart+width) 区间整段拷贝则可完整复用。
+                            val (oldStart, oldWidth) = oldSegments!!.segments.getValue(language)
                             db.execSQL(
                                 "INSERT INTO source_songs(number,name,singer,language,filename,version,duration," +
                                     "voice_channel,pinyin,pinyin_full,name_len,sort_no,album) " +
                                     "SELECT number,name,singer,language,filename,version,duration," +
                                     "voice_channel,pinyin,pinyin_full,name_len,(? + sort_no - ?),album " +
-                                    "FROM old.source_songs WHERE language=? AND sort_no<1000000",
-                                arrayOf(songOrder.toString(), oldMin.toString(), language)
+                                    "FROM old.source_songs WHERE sort_no>=? AND sort_no<?",
+                                arrayOf(
+                                    songOrder.toString(), oldStart.toString(),
+                                    oldStart.toString(), (oldStart + oldWidth).toString(),
+                                )
                             )
-                            songOrder += expectedCount
+                            songOrder += oldWidth
                             checkNotCancelled(isCancelled)
                             report(((langIndex + 1) * 100 / languageCount).coerceIn(1, 55))
                         } else {
@@ -175,6 +199,11 @@ object IgebaCatalogBootstrapper {
                                 report((fraction * 55.0).toInt().coerceIn(1, 55))
                             }
                         }
+                        // 记录该语种实际占用的 sort_no 区间，供下次增量复用。
+                        insert(db, "meta", ContentValues().apply {
+                            put("key", langSegmentKey(language))
+                            put("value", "$segmentStart|${songOrder - segmentStart}")
+                        })
                     }
                     report(55)
                     pageAll({ page -> IgebaApiClient.packages(1, page, SIZE, isCancelled) }, isCancelled, "SingerId") { row, index, _, _ ->
