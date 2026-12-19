@@ -18,7 +18,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.local.ktv"
+        applicationId "com.local.ktv.tvfix"
         minSdk 21
         externalNativeBuild {
             ndkBuild {
