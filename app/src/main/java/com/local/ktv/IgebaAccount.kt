@@ -26,6 +26,10 @@ internal object IgebaAccount {
     private var codeSentAt = 0L
     private var codePhone = ""
     private const val REGISTER_URL = "http://gc.amanktv.cn/usr.php"
+    internal const val LOGIN_MAX_ATTEMPTS = 3
+
+    /** 纯判定：HTTP 状态是否值得重试（限流和服务端错误）。 */
+    internal fun shouldRetryStatus(status: Int): Boolean = status == 429 || status in 500..599
 
     private var vault: IgebaSessionVault? = null
 
@@ -107,40 +111,63 @@ internal object IgebaAccount {
     private fun request(url: String, version: String, command: String, params: JSONObject,
                         jar: CookieManager = registrationCookies): JSONObject {
         val target = URL(url)
-        val connection = target.openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-            connection.setRequestProperty("User-Agent", IgebaApiClient.USER_AGENT)
-            jar.get(target.toURI(), emptyMap()).forEach { (key, values) ->
-                if (key.equals("Cookie", true)) connection.setRequestProperty(key, values.joinToString("; "))
-            }
-            val form = linkedMapOf("VER" to version, "CMD" to command, "PARAMS" to params.toString())
-            val body = form.entries.joinToString("&") {
-                URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
-            }.toByteArray(Charsets.UTF_8)
-            connection.setFixedLengthStreamingMode(body.size)
-            connection.outputStream.use { it.write(body) }
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                if (BuildConfig.DEBUG && command == "DO_LOGIN") {
-                    val type = connection.contentType?.substringBefore(';')?.take(80)
-                    val server = connection.getHeaderField("Server")?.take(80)
-                    android.util.Log.w(
-                        "IgebaLogin",
-                        "host=${connection.url.host} status=$status type=$type server=$server " +
-                            "proxy=${connection.usingProxy()}"
-                    )
+        val form = linkedMapOf("VER" to version, "CMD" to command, "PARAMS" to params.toString())
+        val body = form.entries.joinToString("&") {
+            URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
+        }.toByteArray(Charsets.UTF_8)
+        // 电视的网络环境偶发 DNS/连接抖动。对网络异常与 5xx/429 做指数退避重试，
+        // 避免一次超时就报"账号服务 HTTP 错误"。
+        val attempts = LOGIN_MAX_ATTEMPTS
+        var lastError: Throwable? = null
+        repeat(attempts) { attempt ->
+            val connection = target.openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 45_000
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                connection.setRequestProperty("User-Agent", IgebaApiClient.USER_AGENT)
+                jar.get(target.toURI(), emptyMap()).forEach { (key, values) ->
+                    if (key.equals("Cookie", true)) connection.setRequestProperty(key, values.joinToString("; "))
                 }
-                throw IOException("账号服务 HTTP $status")
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.outputStream.use { it.write(body) }
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    if (BuildConfig.DEBUG && command == "DO_LOGIN") {
+                        val type = connection.contentType?.substringBefore(';')?.take(80)
+                        val server = connection.getHeaderField("Server")?.take(80)
+                        android.util.Log.w(
+                            "IgebaLogin",
+                            "host=${connection.url.host} status=$status type=$type server=$server " +
+                                "proxy=${connection.usingProxy()} attempt=${attempt + 1}"
+                        )
+                    }
+                    lastError = IOException("账号服务 HTTP $status（第 ${attempt + 1} 次），请检查网络后重试")
+                    if (shouldRetryStatus(status) && attempt < attempts - 1) {
+                        Thread.sleep(600L * (attempt + 1))
+                        return@repeat
+                    }
+                    throw lastError!!
+                }
+                jar.put(target.toURI(), connection.headerFields.filterKeys { it != null })
+                return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            } catch (error: Throwable) {
+                if (error is IOException || error is java.net.SocketTimeoutException) {
+                    lastError = error
+                    if (attempt < attempts - 1) {
+                        Thread.sleep(600L * (attempt + 1))
+                        return@repeat
+                    }
+                }
+                throw error
+            } finally {
+                connection.disconnect()
             }
-            jar.put(target.toURI(), connection.headerFields.filterKeys { it != null })
-            return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        } finally { connection.disconnect() }
+        }
+        throw IOException("账号服务连接失败，请检查网络：${lastError?.message ?: "未知错误"}")
     }
 
     fun login(account: String, password: String, remember: Boolean = false): Session {

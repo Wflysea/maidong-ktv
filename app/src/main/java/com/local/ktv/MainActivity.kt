@@ -141,6 +141,8 @@ class MainActivity : AppCompatActivity() {
             toast("网盘配置已更新，若新增了网盘歌曲请点击“立即加歌”扫描")
         }, false)
     } }
+    /** 扫码登录 i歌霸账号的手机配对会话（复用网盘配置的配对机制）。 */
+    private val igebaLoginSession = OpenListMobileSession()
     private lateinit var stateDatabase: KtvStateDatabase
     private lateinit var playbackEngine: KtvPlaybackEngine
 
@@ -3597,6 +3599,8 @@ class MainActivity : AppCompatActivity() {
                 method == "PATCH" && path == "/api/v1/player/audio" -> remoteAudio(JSONObject(body))
                 method == "POST" && path == "/api/v1/openlist/session" -> remoteOpenListSession(JSONObject(body))
                 method == "POST" && path == "/api/v1/openlist" -> remoteSaveOpenList(JSONObject(body))
+                method == "POST" && path == "/api/v1/igeba/login/session" -> remoteIgebaLoginSession(JSONObject(body))
+                method == "POST" && path == "/api/v1/igeba/login" -> remoteIgebaLogin(JSONObject(body))
                 path.startsWith("/api/v1/queue/") && method in arrayOf("PATCH", "DELETE") -> {
                     remoteQueueMutation(method, URLDecoder.decode(path.substringAfterLast('/'), "UTF-8"))
                 }
@@ -3797,6 +3801,40 @@ class MainActivity : AppCompatActivity() {
     private fun remoteOk(data: JSONObject, statusCode: Int = 200): LocalRemoteServer.ApiResponse {
         data.put("ok", true).put("stateVersion", remoteStateVersion)
         return LocalRemoteServer.ApiResponse(statusCode, data.toString())
+    }
+
+    /** 扫码登录：校验手机端配对码是否有效。 */
+    private fun remoteIgebaLoginSession(json: JSONObject): LocalRemoteServer.ApiResponse {
+        if (!igebaLoginSession.allows(json.optString("pairing"))) return remoteIgebaLoginPairingError()
+        return remoteOk(JSONObject())
+    }
+
+    private fun remoteIgebaLoginPairingError(): LocalRemoteServer.ApiResponse =
+        remoteError(403, "IGEBA_LOGIN_PAIRING_REQUIRED", "请在电视上重新打开扫码登录二维码并扫码")
+
+    /** 扫码登录：手机端下发账号密码，电视端执行登录并加密保存会话。 */
+    private fun remoteIgebaLogin(json: JSONObject): LocalRemoteServer.ApiResponse {
+        val pairing = json.optString("pairing")
+        if (!igebaLoginSession.startSave(pairing)) return remoteIgebaLoginPairingError()
+        val account = json.optString("account").trim()
+        val password = json.optString("password")
+        val remember = json.optBoolean("remember", true)
+        if (account.isEmpty() || password.isEmpty()) {
+            igebaLoginSession.releaseSave(pairing)
+            return remoteError(400, "IGEBA_CREDENTIALS_REQUIRED", "请输入账号和密码")
+        }
+        return try {
+            val session = IgebaAccount.login(account, password, remember)
+            if (!igebaLoginSession.finishSave(pairing) { }) {
+                return remoteIgebaLoginPairingError()
+            }
+            igebaLoginSession.revoke()
+            main.post { toast("i歌霸登录成功：${session.nickname}") }
+            remoteOk(JSONObject().put("message", "登录成功：${session.nickname}"))
+        } catch (e: Exception) {
+            igebaLoginSession.releaseSave(pairing)
+            remoteError(400, "IGEBA_LOGIN_FAILED", e.message?.take(160) ?: "登录失败")
+        }
     }
 
     private fun remoteError(statusCode: Int, code: String, message: String): LocalRemoteServer.ApiResponse =
@@ -8314,9 +8352,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showIgebaAccountDialog(onChanged: () -> Unit) {
-        IgebaAccountDialog.show(this) {
-            onChanged()
+        IgebaAccountDialog.show(this, { onChanged() }) { showIgebaScanLoginDialog(onChanged) }
+    }
+
+    /** 扫码登录：电视生成二维码，手机同局域网扫码后在网页填账号密码下发到电视。 */
+    private fun showIgebaScanLoginDialog(onChanged: () -> Unit) {
+        val base = remoteUrl().takeIf { it.isNotBlank() }?.substringBefore("/mobile")
+        if (base == null) {
+            toast("请先连接 Wi-Fi 或有线局域网，再使用扫码登录")
+            return
         }
+        val pairing = igebaLoginSession.open()
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density + 0.5f).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(18), dp(24), dp(12))
+            addView(ImageView(this@MainActivity).apply {
+                setBackgroundColor(Color.WHITE)
+                setImageBitmap(qrBitmap("$base/igeba-login#$pairing", dp(260)))
+                contentDescription = "扫码登录二维码"
+            }, LinearLayout.LayoutParams(dp(280), dp(280)))
+            addView(label("手机连接同一局域网后扫码登录 i歌霸", 17, Color.WHITE).apply {
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(400), dp(56)))
+            addView(label("二维码 5 分钟内有效，关闭后失效", 14, Color.LTGRAY).apply {
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(400), dp(40)))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("扫码登录 i歌霸")
+            .setView(box)
+            .setPositiveButton("关闭", null)
+            .create()
+        dialog.setOnDismissListener { igebaLoginSession.revoke(pairing) }
+        dialog.showForTv(DialogInterface.BUTTON_POSITIVE)
     }
 
     private fun resetCatalogPlayback() {

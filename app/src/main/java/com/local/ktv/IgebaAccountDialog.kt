@@ -20,18 +20,18 @@ import java.util.concurrent.Executors
 
 internal object IgebaAccountDialog {
     private val io = Executors.newSingleThreadExecutor()
-    fun show(activity: Activity, changed: () -> Unit) {
+    fun show(activity: Activity, changed: () -> Unit, onScanQr: (() -> Unit)? = null) {
         val current = IgebaAccount.session
         if (current != null) {
             AlertDialog.Builder(activity).setTitle("i歌霸账号")
                 .setMessage("当前账号：${current.nickname}\n账号编号：${current.userId}\n会话已加密保存，重启后自动恢复。\n自动恢复登录：${if (IgebaAccount.automaticLoginEnabled) "已开启" else "未开启（可重新登录后勾选）"}")
                 .setPositiveButton("关闭", null)
                 .setNeutralButton("退出登录") { _, _ -> IgebaAccount.logout(); changed() }
-                .setNegativeButton("切换账号") { _, _ -> form(activity, false, changed) }.show()
-        } else form(activity, false, changed)
+                .setNegativeButton("切换账号") { _, _ -> form(activity, false, changed, onScanQr) }.show()
+        } else form(activity, false, changed, onScanQr)
     }
 
-    private fun form(activity: Activity, registration: Boolean, changed: () -> Unit) {
+    private fun form(activity: Activity, registration: Boolean, changed: () -> Unit, onScanQr: (() -> Unit)? = null) {
         val layout = AccountDialogLayout(activity)
         val account = layout.input(if (registration) "中国大陆手机号" else "手机号、邮箱或用户名",
             if (registration) InputType.TYPE_CLASS_PHONE else InputType.TYPE_CLASS_TEXT)
@@ -41,12 +41,14 @@ internal object IgebaAccountDialog {
         val status = layout.status("登录会话加密保存在本机。勾选后才保存密码；退出登录会删除会话和密码。")
         val send = if (registration) layout.button("获取验证码") else null
         val submit = layout.button(if (registration) "注册" else "登录")
+        val scan = if (!registration && onScanQr != null) layout.button("手机扫码登录（推荐）") else null
         val switch = layout.button(if (registration) "返回登录" else "注册账号")
         val cancel = layout.button("取消")
         val dialog = layout.dialog(if (registration) "注册 i歌霸账号" else "登录 i歌霸")
         dialog.setOnShowListener {
             layout.focusAccount(dialog, account)
             cancel.setOnClickListener { dialog.dismiss() }
+            scan?.setOnClickListener { dialog.dismiss(); onScanQr?.invoke() }
             var busy = false
             var registrationCompleted = false
             val main = Handler(Looper.getMainLooper())
@@ -57,6 +59,7 @@ internal object IgebaAccountDialog {
                 cancel.isEnabled = false
                 submit.isEnabled = false
                 switch.isEnabled = false
+                scan?.isEnabled = false
                 send?.isEnabled = false
                 status.text = "正在请求..."
                 io.execute {
@@ -68,6 +71,7 @@ internal object IgebaAccountDialog {
                         cancel.isEnabled = true
                         submit.isEnabled = true
                         switch.isEnabled = true
+                        scan?.isEnabled = true
                         send?.isEnabled = true
                         if (registrationCompleted) submit.text = "登录"
                         status.text = result.getOrElse {
