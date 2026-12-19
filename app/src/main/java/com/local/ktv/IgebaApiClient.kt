@@ -38,7 +38,8 @@ object IgebaApiClient {
             URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
         }.toByteArray(Charsets.UTF_8)
         val targetUrl = if (address) ADDRESS_URL else (cloudUrlOverride ?: CLOUD_URL)
-        val maxAttempts = if (address) 1 else 3
+        // 取址同样会遭遇服务端 503 限流；允许多次尝试，配合下方 5xx 退避重试。
+        val maxAttempts = 3
         var lastError: IOException? = null
         for (attempt in 1..maxAttempts) {
             if (isCancelled()) throw InterruptedIOException("已取消曲库更新")

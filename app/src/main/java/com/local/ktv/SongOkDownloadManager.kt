@@ -232,57 +232,98 @@ object SongOkDownloadManager {
         }
     }
 
-    private fun block(url: String, start: Long, wireEnd: Long, job: Job, reportRange: Boolean = false, attemptStopped: AtomicBoolean? = null): Block {
-        if(job.cancelled.get() || job.readersStopped.get() || attemptStopped?.get() == true) throw IOException("下载已暂停")
-        val connection=URL(url).openConnection() as HttpURLConnection
-        job.connections.add(connection)
-        if (job.cancelled.get() || job.readersStopped.get() || attemptStopped?.get() == true ||
-            Thread.currentThread().isInterrupted) {
-            job.connections.remove(connection); connection.disconnect()
-            throw IOException("下载已暂停")
+    private fun paused(job: Job, attemptStopped: AtomicBoolean?): Boolean =
+        job.cancelled.get() || job.readersStopped.get() || attemptStopped?.get() == true ||
+            Thread.currentThread().isInterrupted
+
+    /** 带抖动的指数退避：并发分段同时遇到 503 时错峰重试，避免再次打爆服务端。可随时取消。 */
+    private fun backoff(attempt: Int, job: Job, attemptStopped: AtomicBoolean?) {
+        val base = minOf(200L * (1L shl (attempt - 1)), 4_000L)
+        val delay = base + (Math.random() * base).toLong()
+        var remaining = delay
+        while (remaining > 0) {
+            if (paused(job, attemptStopped)) throw IOException("下载已暂停")
+            val slice = minOf(remaining, 100L)
+            Thread.sleep(slice)
+            remaining -= slice
         }
-        val requestStarted = System.nanoTime()
-        if (reportRange) synchronized(job) { job.inFlight[start] = 0L }
-        try {
-            connection.connectTimeout=15_000; connection.readTimeout=30_000
-            connection.setRequestProperty("User-Agent", IgebaApiClient.USER_AGENT)
-            connection.setRequestProperty("Range","bytes=$start-$wireEnd")
-            connection.setRequestProperty("Accept-Encoding","identity")
-            val code=connection.responseCode
-            synchronized(job) { job.headerNanos += System.nanoTime() - requestStarted; job.requests++ }
-            if(code != 206) {
+    }
+
+    private fun retryableStatus(code: Int): Boolean =
+        code == 408 || code == 425 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504
+
+    /** 分段请求：对 503/429/5xx 及网络抖动做带抖动的指数退避重试；403 仍交上层恢复会话/地址。 */
+    private fun block(url: String, start: Long, wireEnd: Long, job: Job, reportRange: Boolean = false, attemptStopped: AtomicBoolean? = null): Block {
+        val maxAttempts = 6
+        var attempt = 0
+        while (true) {
+            if (paused(job, attemptStopped)) throw IOException("下载已暂停")
+            attempt++
+            if (reportRange) synchronized(job) { job.inFlight[start] = 0L }
+            val connection = URL(url).openConnection() as HttpURLConnection
+            job.connections.add(connection)
+            val requestStarted = System.nanoTime()
+            try {
+                if (paused(job, attemptStopped)) throw IOException("下载已暂停")
+                connection.connectTimeout = 15_000; connection.readTimeout = 30_000
+                connection.setRequestProperty("User-Agent", IgebaApiClient.USER_AGENT)
+                connection.setRequestProperty("Range", "bytes=$start-$wireEnd")
+                connection.setRequestProperty("Accept-Encoding", "identity")
+                val code = connection.responseCode
+                synchronized(job) { job.headerNanos += System.nanoTime() - requestStarted; job.requests++ }
+                if (code == 206) {
+                    val readStarted = System.nanoTime()
+                    val range = MediaRangeProtocol.parse(connection.getHeaderField("Content-Range"), start)
+                    val end = range.end
+                    val total = range.total
+                    val expected = range.byteCount
+                    val data = ByteArray(expected)
+                    connection.inputStream.use { input ->
+                        var at = 0
+                        while (at < expected) {
+                            if (paused(job, attemptStopped)) throw IOException("下载已暂停")
+                            val n = input.read(data, at, expected - at)
+                            if (paused(job, attemptStopped)) throw IOException("下载已暂停")
+                            if (n < 0) throw IOException("媒体分段不完整")
+                            synchronized(job) {
+                                job.rate.record(n)
+                                job.transferred += n
+                                job.total = total
+                                if (reportRange) job.inFlight[start] = (at + n).toLong()
+                            }
+                            at += n
+                        }
+                        if (input.read() != -1) throw IOException("分段长度超出声明范围")
+                    }
+                    synchronized(job) { job.readNanos += System.nanoTime() - readStarted }
+                    return Block(data, end, total)
+                }
                 val detail = connection.errorStream?.use { input ->
                     val data = ByteArray(512); val count = input.read(data)
                     if (count > 0) String(data, 0, count, Charsets.UTF_8) else ""
                 }.orEmpty()
-                throw MediaHttpException(code, if (detail.contains("expired", true)) "URL expired" else connection.responseMessage.orEmpty())
-            }
-            val readStarted = System.nanoTime()
-            val range=MediaRangeProtocol.parse(connection.getHeaderField("Content-Range"),start)
-            val end=range.end
-            val total=range.total
-            val expected=range.byteCount
-            val data=ByteArray(expected)
-            connection.inputStream.use { input ->
-                var at=0
-                while(at < expected) {
-                    if(job.cancelled.get() || job.readersStopped.get() || attemptStopped?.get() == true || Thread.currentThread().isInterrupted) throw IOException("下载已暂停")
-                    val n=input.read(data,at,expected-at)
-                    if (attemptStopped?.get() == true || job.cancelled.get()) throw IOException("下载已暂停")
-                    if(n < 0) throw IOException("媒体分段不完整")
-                    synchronized(job) {
-                        job.rate.record(n)
-                        job.transferred += n
-                        job.total = total
-                        if (reportRange) job.inFlight[start] = (at + n).toLong()
-                    }
-                    at+=n
+                val expired = detail.contains("expired", true)
+                if (code == 403 || expired) {
+                    throw MediaHttpException(code, if (expired) "URL expired" else connection.responseMessage.orEmpty())
                 }
-                if(input.read() != -1) throw IOException("分段长度超出声明范围")
+                if (retryableStatus(code) && attempt < maxAttempts) {
+                    android.util.Log.w("SongOkDownload", "分段 HTTP $code start=$start 第 $attempt 次，退避重试")
+                    backoff(attempt, job, attemptStopped)
+                    continue
+                }
+                throw MediaHttpException(code, connection.responseMessage.orEmpty())
+            } catch (error: IOException) {
+                if (error is MediaHttpException) throw error
+                if (attempt < maxAttempts && !paused(job, attemptStopped)) {
+                    android.util.Log.w("SongOkDownload", "分段网络异常 start=$start 第 $attempt 次：${error.message}，退避重试")
+                    backoff(attempt, job, attemptStopped)
+                    continue
+                }
+                throw error
+            } finally {
+                job.connections.remove(connection); connection.disconnect()
             }
-            synchronized(job) { job.readNanos += System.nanoTime() - readStarted }
-            return Block(data,end,total)
-        } finally { connection.disconnect(); job.connections.remove(connection) }
+        }
     }
 
     private fun isUsbStorageFailure(error: Exception): Boolean {
