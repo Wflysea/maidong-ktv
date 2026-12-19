@@ -226,7 +226,7 @@ class OpenListSupportTest {
             assertEquals(localFile.absolutePath, catalogLocal.path)
             assertFalse(catalogOnline.isOpenList())
             assertFalse(catalogOnline.hasLocalFile())
-            assertFalse(IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED)
+            assertTrue(IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED)
         } finally { localFile.delete() }
     }
 

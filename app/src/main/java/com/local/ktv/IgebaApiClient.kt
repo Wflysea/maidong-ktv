@@ -19,9 +19,9 @@ object IgebaApiClient {
 
     internal class HttpStatusException(val statusCode: Int) : IOException("目录接口 HTTP $statusCode")
 
-    /** 上游仅放行鸿蒙客户端导致曲库接口不可用，属无法通过重试恢复的永久性错误。 */
+    /** 上游对空 Filter 全库查询会返回“请使用鸿蒙客户端”的拒绝文案，属不可通过重试恢复的永久性错误。 */
     internal class CatalogUnsupportedException :
-        IOException("曲库服务暂不支持本机在线更新，已保留现有曲库，可直接点歌使用")
+        IOException("曲库查询条件无效，已保留现有曲库，可直接点歌使用")
 
     fun cancelCatalogRequests() {
         val snapshot = synchronized(activeCatalogConnections) { activeCatalogConnections.toList() }
@@ -123,8 +123,9 @@ object IgebaApiClient {
     fun songs(page: Int, pageSize: Int, filter: JSONObject = JSONObject(), isCancelled: () -> Boolean = { false }): JSONObject {
         val params = JSONObject().put("UserId", 0).put("Filter", filter)
             .put("Page", JSONObject().put("PageNo", page).put("PageSize", pageSize))
-        // 默认发布时间排序存在大量并列值，会在全库跨页同步时重复/漏项。
-        if (pageSize == 1000 && !filter.has("Package")) {
+        // 默认发布时间排序存在大量并列值，会在全库跨页同步时重复/漏项；
+        // 全库按语种翻页（带 LanguageName、无 Package）必须显式按歌名排序。
+        if (filter.has("LanguageName") && !filter.has("Package")) {
             params.put("Order", org.json.JSONArray().put(JSONObject().put("SongName", 0)))
         }
         return post("GET_SONGS", params, isCancelled = isCancelled)

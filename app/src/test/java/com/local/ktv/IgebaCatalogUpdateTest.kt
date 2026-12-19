@@ -67,6 +67,73 @@ class IgebaCatalogUpdateTest {
         }
     }
 
+    @Test fun fullCatalogPagingUsesSafePageSizeAndStableOrder() {
+        // 上游对 PageSize ≥ 300 返回 403；全库按语种翻页须用小页 + 歌名排序，避免漏项/重复。
+        val recorded = CopyOnWriteArrayList<JSONObject>()
+        val server = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
+        val worker = Thread {
+            while (!server.isClosed) {
+                val client = runCatching { server.accept() }.getOrNull() ?: break
+                client.use { socket ->
+                    val input = socket.getInputStream().buffered()
+                    fun readLine(): String = buildString {
+                        while (true) {
+                            val b = input.read()
+                            if (b < 0 || b == 10) break
+                            if (b != 13) append(b.toChar())
+                        }
+                    }
+                    readLine()
+                    var len = 0
+                    while (true) {
+                        val line = readLine()
+                        if (line.isEmpty()) break
+                        if (line.lowercase().startsWith("content-length:")) {
+                            len = line.substringAfter(':').trim().toInt()
+                        }
+                    }
+                    val bytes = ByteArray(len)
+                    var off = 0
+                    while (off < len) {
+                        val n = input.read(bytes, off, len - off)
+                        if (n <= 0) break
+                        off += n
+                    }
+                    val form = bytes.toString(Charsets.UTF_8).split('&').associate { pair ->
+                        URLDecoder.decode(pair.substringBefore('='), "UTF-8") to
+                            URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+                    }
+                    recorded += JSONObject(form["PARAMS"].orEmpty())
+                    val body = JSONObject().put("List", JSONArray())
+                        .put("Page", JSONObject().put("RecordCount", 0).put("PageCount", 1)).toString()
+                        .toByteArray(Charsets.UTF_8)
+                    val head = "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n" +
+                        "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                    socket.getOutputStream().use {
+                        it.write(head.toByteArray(Charsets.US_ASCII)); it.write(body)
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        val previous = IgebaApiClient.cloudUrlOverride
+        try {
+            IgebaApiClient.cloudUrlOverride = "http://127.0.0.1:${server.localPort}/cloud.php"
+            IgebaApiClient.songs(1, 200, JSONObject().put("LanguageName", "国语"))
+            IgebaApiClient.songs(1, 200, JSONObject().put("Package", JSONObject().put("Type", 3).put("Id", "1")))
+            assertEquals(2, recorded.size)
+            val byLanguage = recorded[0]
+            assertEquals(200, byLanguage.getJSONObject("Page").getInt("PageSize"))
+            assertEquals("SongName", byLanguage.getJSONArray("Order").getJSONObject(0).keys().next())
+            val byPackage = recorded[1]
+            assertFalse(byPackage.has("Order"))
+        } finally {
+            IgebaApiClient.cloudUrlOverride = previous
+            server.close()
+            worker.join(3000)
+        }
+    }
+
     @Test fun checkRemoteCatalogUsesLanguageTagsAndNeverSendsEmptyFilter() {
         val recorded = CopyOnWriteArrayList<Triple<String, String, JSONObject>>()
         val cantoneseCount = AtomicInteger(10354)
@@ -219,7 +286,7 @@ class IgebaCatalogUpdateTest {
             val error = assertThrows(IgebaApiClient.CatalogUnsupportedException::class.java) {
                 IgebaApiClient.tags()
             }
-            assertTrue(error.message!!.contains("暂不支持"))
+            assertTrue(error.message!!.contains("查询条件无效"))
             assertFalse(error.message!!.contains("鸿蒙"))
             assertEquals(1, attempts.get())
         } finally {

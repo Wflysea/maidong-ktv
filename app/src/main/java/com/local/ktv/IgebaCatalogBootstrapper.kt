@@ -10,11 +10,13 @@ import java.util.Locale
 
 /** 目录更新按语种分片读取公开接口，失败时保留上一份 i歌霸快照。 */
 object IgebaCatalogBootstrapper {
-    // 上游 GET_SONGS 接口对非鸿蒙客户端一致性返回“请使用鸿蒙客户端”，在线更新不可用。
-    // 置灰设置页入口并保留内置曲库；待上游开放兼容接口后再恢复为 true。
-    const val CATALOG_UPDATE_SUPPORTED = false
+    const val CATALOG_UPDATE_SUPPORTED = true
     val manifestUrl: String get() = IgebaApiClient.CLOUD_URL
-    private const val SIZE = 1000
+    // 上游对单次 PageSize ≥ 300 的请求返回 403（此前 1000 被误判为“仅鸿蒙可用”）；
+    // 200 实测稳定，12 个语种与榜单均可完整分页拉取。
+    private const val SIZE = 200
+    // 歌单/榜单写入 source_songs 时的排序号间隔，需大于单页条数以保证不同歌单的 order 不重叠。
+    private const val SONG_ORDER_STRIDE = 1000
     private val chars by lazy { JSONObject(CatalogAssets.pinyinChars()) }
 
     internal data class RemoteCatalogInfo(
@@ -159,7 +161,7 @@ object IgebaCatalogBootstrapper {
                             key = "SongNumber",
                             acceptShortCount = acceptShortCount,
                         ) { song, order, _, _ ->
-                            putSong(db, song, 1_000_000 + index * SIZE + order)
+                            putSong(db, song, 1_000_000 + index * SONG_ORDER_STRIDE + order)
                             insert(db, "source_playlist_songs", ContentValues().apply {
                                 put("playlist_number",number); put("package_type",type)
                                 put("song_number",song.getString("SongNumber")); put("sort_no",order)

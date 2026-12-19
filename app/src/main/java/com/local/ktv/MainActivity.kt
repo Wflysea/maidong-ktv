@@ -584,7 +584,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateIgebaCatalog() {
         if (!IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED) {
-            toast("曲库服务暂不支持本机在线更新，现有曲库可直接点歌使用")
+            toast("当前版本暂不支持在线更新曲库")
             return
         }
         if (databaseBootstrapRunning) { toast("曲库正在处理，请稍后重试"); return }
@@ -8374,12 +8374,8 @@ class MainActivity : AppCompatActivity() {
                 SettingsEntry(
                     R.drawable.ott_ic_data_upgrade,
                     "曲库",
-                    if (IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED)
-                        "数据库 ${library.muse.songCount()} 首  本地已下载 ${countDownloadedFiles()} 首"
-                    else
-                        "内置 ${library.muse.songCount()} 首  在线更新暂不可用",
-                    if (IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED) "更新" else "不可用",
-                    enabled = IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED,
+                    "数据库 ${library.muse.songCount()} 首  本地已下载 ${countDownloadedFiles()} 首",
+                    "更新",
                 ) {
                     updateIgebaCatalog()
                 },
