@@ -64,8 +64,8 @@ internal class OpenListCatalog(private val cacheFile: File? = null) {
             song.remote = true
             song.openListServer = config.server
             song.openListPath = path
-            song.pinyin = IgebaCatalogBootstrapper.initials("${song.title.orEmpty()} ${song.singer.orEmpty()}")
-            song.pinyinFull = IgebaCatalogBootstrapper.fullPinyin("${song.title.orEmpty()} ${song.singer.orEmpty()}")
+            song.pinyin = PinyinHelper.initials("${song.title.orEmpty()} ${song.singer.orEmpty()}")
+            song.pinyinFull = PinyinHelper.fullPinyin("${song.title.orEmpty()} ${song.singer.orEmpty()}")
             song
         }
 

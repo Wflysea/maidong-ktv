@@ -5,8 +5,7 @@ import java.io.File
 /**
  * 曲库抽象：调用方（SongLibrary / MainActivity）只依赖本接口。
  *
- * 实现约定：
- *  - [IgebaCatalog]：i歌霸目录缓存（SQLite）
+ * 当前只有 [EmptyCatalog] 空实现；歌曲来自本地文件与 OpenList 网盘，由 SongLibrary 自行管理。
  */
 interface SongCatalog {
 

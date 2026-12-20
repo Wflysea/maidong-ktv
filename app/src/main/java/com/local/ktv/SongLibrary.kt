@@ -40,8 +40,8 @@ class SongLibrary {
         cloudSongs.removeAll { it.openListServer == config.server && it.openListPath == path }
     }
 
-    /** 当前曲库：i歌霸目录（SQLite）。 */
-    @JvmField @Volatile var muse: SongCatalog = IgebaCatalog()
+    /** 当前曲库：空实现（仅本地歌曲与网盘歌曲由本类自行管理）。 */
+    @JvmField @Volatile var muse: SongCatalog = EmptyCatalog()
 
     fun ensureDirs() {
         rootDir.mkdirs()
@@ -71,8 +71,8 @@ class SongLibrary {
         localSongs += LocalSongResolver.resolve(files, muse::songsByFilenames, muse::songsByNumbers)
         localSongs.filter { it.sourceSongNumber.isNullOrBlank() }.forEach { song ->
             val text = "${song.title.orEmpty()} ${song.singer.orEmpty()}"
-            song.pinyin = IgebaCatalogBootstrapper.initials(text)
-            song.pinyinFull = IgebaCatalogBootstrapper.fullPinyin(text)
+            song.pinyin = PinyinHelper.initials(text)
+            song.pinyinFull = PinyinHelper.fullPinyin(text)
         }
         localSongs.sortBy { it.title.orEmpty().lowercase(Locale.ROOT) }
         return localSongs.toList()

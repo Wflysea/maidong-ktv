@@ -24,10 +24,6 @@ object PersonalMediaMigration {
         try {
             retired?.let(SingerPortraitStore::importLegacy)
             for (id in ids) {
-                if (id.startsWith("igeba:song:")) {
-                    catalog.songById(id)?.let(PersonalMediaStore::remember)
-                    continue
-                }
                 val original = known[id] ?: PersonalMediaStore.find(id) ?: retired?.let { lookup(it, id) }
                     ?: Song().apply {
                         this.id = id

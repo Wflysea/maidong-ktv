@@ -88,11 +88,7 @@ class Song {
         runCatching { SongStorage.valid(SongStorage.fromPath(value)) }.getOrDefault(false)
     } == true
 
-    fun getDownloadUrl(): String {
-        if (isOpenList()) return ""
-        val number = sourceSongNumber ?: return ""
-        return runCatching { IgebaApiClient.address(number).url }.getOrDefault("")
-    }
+    fun getDownloadUrl(): String = ""
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -131,8 +127,8 @@ class Song {
             id = json.optString("id", json.optString("url"))
             sourceSongNumber = json.optNullableString("sourceSongNumber")
                 ?: json.optNullableString("SongNumber")
-                ?: id?.takeIf { it.startsWith("igeba:song:") }?.substringAfterLast(':')
-            sourceSongNumber?.let { id = IgebaCatalog.songId(it); dbId = id }
+                ?: id?.takeIf { it.startsWith("song:") }?.substringAfterLast(':')
+            sourceSongNumber?.let { id = "song:$it"; dbId = id }
             sourceVoiceChannel = json.optInt("sourceVoiceChannel", json.optInt("VoiceChannel", 0))
             sourceVersion = json.optString("sourceVersion", json.optString("Version"))
             sourceDurationSeconds = json.optInt("sourceDurationSeconds", json.optInt("Duration", 0))
@@ -158,7 +154,7 @@ class Song {
             openListServer = json.optNullableString("openListServer")
             openListPath = json.optNullableString("openListPath")
             sourceSongNumber = json.optNullableString("sourceSongNumber")
-                ?: id?.takeIf { it.startsWith("igeba:song:") }?.substringAfterLast(':')
+                ?: id?.takeIf { it.startsWith("song:") }?.substringAfterLast(':')
             sourceVoiceChannel = json.optInt("sourceVoiceChannel", 0)
             sourceVersion = json.optString("sourceVersion", "")
             sourceDurationSeconds = json.optInt("sourceDurationSeconds", 0)

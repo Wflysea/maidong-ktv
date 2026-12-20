@@ -40,9 +40,7 @@ object AppPaths {
     val appsDir: File by lazy { File(root, "apps") }
     val backupDir: File by lazy { File(root, "backup") }
     val databaseDir: File by lazy { File(root, "database") }
-    val databaseFile: File by lazy { File(databaseDir, "igeba_catalog.db") }
     val singerPortraitFile: File by lazy { File(databaseDir, "singer_portraits.db") }
-    val igebaSessionFile: File by lazy { File(root, "igeba_session.json") }
     val videoDir: File by lazy { File(root, "video") }
     val cloudSongsDir: File by lazy { File(videoDir, "cloud-song") }
 

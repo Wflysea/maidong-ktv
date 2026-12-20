@@ -15,10 +15,7 @@ internal object LocalSongResolver {
             val marker = completion(file)
             val number = marker?.optString("SongNumber")?.takeIf { it.isNotBlank() }
             val metadata = marker?.optJSONObject("song")?.let { json ->
-                Song.fromJson(json).takeIf {
-                    !it.title.isNullOrBlank() && (marker.optString("provider") == "openlist" ||
-                        it.sourceSongNumber == number)
-                }
+                Song.fromJson(json).takeIf { !it.title.isNullOrBlank() }
             }
             Entry(file.absolutePath, file.name, metadata, number)
         }, byFilenames, byNumbers)
@@ -55,9 +52,7 @@ internal object LocalSongResolver {
         val marker = File(file.parentFile, file.name + ".complete.json")
         if (!marker.isFile || marker.length() !in 1..1_048_576) return@runCatching null
         JSONObject(marker.readText()).takeIf {
-            it.optString("provider") in setOf("igeba", "openlist") &&
-                it.optLong("bytes", -1) == file.length() &&
-                (it.optString("provider") == "openlist" || !it.optString("SongNumber").isBlank())
+            it.optLong("bytes", -1) == file.length() && it.has("song")
         }
     }.getOrNull()
 }

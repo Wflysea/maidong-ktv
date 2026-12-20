@@ -141,8 +141,6 @@ class MainActivity : AppCompatActivity() {
             toast("网盘配置已更新，若新增了网盘歌曲请点击“立即加歌”扫描")
         }, false)
     } }
-    /** 扫码登录 i歌霸账号的手机配对会话（复用网盘配置的配对机制）。 */
-    private val igebaLoginSession = OpenListMobileSession()
     private lateinit var stateDatabase: KtvStateDatabase
     private lateinit var playbackEngine: KtvPlaybackEngine
 
@@ -197,7 +195,6 @@ class MainActivity : AppCompatActivity() {
     private var databaseCancelButton: TextView? = null
     private var activeDatabaseCancelAction: (() -> Unit)? = null
     @Volatile private var databaseBootstrapRunning = false
-    private var catalogUpdate: CatalogUpdateRun? = null
     private var player: KtvVideoView? = null
 
     /** 播放器控制层(叠加在 player 之上)  */
@@ -277,7 +274,7 @@ class MainActivity : AppCompatActivity() {
     private fun browsePageSize(): Int = when (browseMode) {
         "rank", "ordered", "sang", "downloads" -> 6
         "singer_list" -> 8
-        else -> IgebaCatalog.PAGE_SIZE
+        else -> EmptyCatalog.PAGE_SIZE
     }
 
     /** 当前浏览类型:"hot"/"language"/"wordcount"/"singer"/"search"  */
@@ -538,10 +535,8 @@ class MainActivity : AppCompatActivity() {
                     Log.i(TAG, "旧缓存已清理：${result.files} 个文件，${result.bytes} 字节")
                 }
             }
-            val opened = runCatching {
-                CatalogAssets.install()
-                library.muse.open()
-            }.onFailure { Log.e(TAG, "曲库初始化失败", it) }
+            val opened = runCatching { library.muse.open() }
+                .onFailure { Log.e(TAG, "曲库初始化失败", it) }
             val ok = opened.getOrDefault(false)
             val bootstrapError = opened.exceptionOrNull()
 
@@ -552,7 +547,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val count = if (ok) library.muse.songCount() else 0
-            if (ok) warmRemoteBrowseCache(count)
             main.post {
                 if (isFinishing || isDestroyed) return@post
                 databaseBootstrapRunning = false
@@ -574,110 +568,6 @@ class MainActivity : AppCompatActivity() {
                     showDatabaseLoadingFailure("曲库初始化失败：$reason")
                 }
             }
-        }
-    }
-
-    private fun cancelIgebaCatalogUpdate() {
-        val update = catalogUpdate ?: return
-        if (!update.cancel()) return
-        showDatabaseLoading(true, "正在取消曲库更新…", null)
-        IgebaApiClient.cancelCatalogRequests()
-    }
-
-    private fun updateIgebaCatalog() {
-        if (!IgebaCatalogBootstrapper.CATALOG_UPDATE_SUPPORTED) {
-            toast("当前版本暂不支持在线更新曲库")
-            return
-        }
-        if (databaseBootstrapRunning) { toast("曲库正在处理，请稍后重试"); return }
-        databaseBootstrapRunning = true
-        val update = CatalogUpdateRun()
-        catalogUpdate = update
-        busy(true, "正在检查 i歌霸曲库更新…")
-        showDatabaseLoading(true, "正在连接 i歌霸曲库检查更新…", null, ::cancelIgebaCatalogUpdate)
-        io.execute {
-            val result = runCatching {
-                val remote = IgebaCatalogBootstrapper.checkRemoteCatalog { update.cancelled }
-                val local = IgebaCatalogBootstrapper.getLocalDbVersion()
-                if (remote.version == local) false else {
-                    showDatabaseDownloadProgress(update, 0)
-                    try {
-                        IgebaCatalogBootstrapper.download(
-                            onProgress = { value -> showDatabaseDownloadProgress(update, value) },
-                            prechecked = remote,
-                            isCancelled = { update.cancelled },
-                            onBeforeReplace = {
-                                update.beginInstall()
-                                showDatabaseDownloadProgress(update, 98)
-                                library.muse.close()
-                            },
-                            onAfterReplace = { check(library.muse.open()) { "更新后的曲库无法打开" } },
-                        ).getOrThrow()
-                    } finally { if (!library.muse.isAvailable()) library.muse.open() }
-                    true
-                }
-            }
-            main.post {
-                if (catalogUpdate !== update || isDestroyed || isFinishing) return@post
-                catalogUpdate = null
-                databaseBootstrapRunning = false
-                showDatabaseLoading(false, "", null)
-                busy(false, "")
-                if (update.cancelled) {
-                    if (currentTabIndex == 8 && browseMode == "settings_section") {
-                        showSettingsSection(1, true)
-                    }
-                    toast("已取消曲库更新")
-                    return@post
-                }
-                result.onSuccess { updated ->
-                    synchronized(browsePageCache) { browsePageCache.clear() }
-                    synchronized(browseCountCache) { browseCountCache.clear() }
-                    refreshLibrary {
-                        showSettingsSection(1, true)
-                        toast(if (updated) "曲库已更新，共 ${library.muse.songCount()} 首" else "曲库已是最新")
-                    }
-                }.onFailure {
-                    Log.w(TAG, "曲库更新失败", it)
-                    if (currentTabIndex == 8 && browseMode == "settings_section") {
-                        showSettingsSection(1, true)
-                    }
-                    val message = when (it) {
-                        is IgebaApiClient.CatalogUnsupportedException ->
-                            it.message ?: "曲库服务暂不支持本机在线更新，已保留现有曲库"
-                        is java.io.InterruptedIOException -> "已取消曲库更新"
-                        else -> "曲库更新暂不可用，已保留现有曲库，可直接点歌使用"
-                    }
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
-    private fun showDatabaseDownloadProgress(update: CatalogUpdateRun, value: Int) {
-        val phase = when {
-            value < 55 -> "正在同步歌曲列表"
-            value < 60 -> "正在同步歌手资料"
-            value < 90 -> "正在同步歌单与榜单"
-            value < 100 -> "正在校验并安装曲库"
-            else -> "更新完成"
-        }
-        main.post {
-            if (catalogUpdate === update && !update.cancelled && !isDestroyed && !isFinishing) {
-                val cancel = if (update.installing) null else ::cancelIgebaCatalogUpdate
-                showDatabaseLoading(true, "$phase ${value}%", value, cancel)
-            }
-        }
-    }
-
-    private fun warmRemoteBrowseCache(count: Int) {
-        val pageSize = IgebaCatalog.PAGE_SIZE
-        val catalog = library.muse
-        val songs = library.attachLocalPaths(catalog.hotSongs(0, pageSize * 2))
-        val firstPage = BrowseCacheKey(catalog, "hot", "", "全部", "", 0, pageSize)
-        synchronized(browseCountCache) { browseCountCache[browseCountKey(firstPage)] = count }
-        songs.chunked(pageSize).forEachIndexed { page, pageSongs ->
-            synchronized(browsePageCache) { browsePageCache[firstPage.copy(page = page)] = BrowsePageResult(pageSongs, count) }
         }
     }
 
@@ -706,7 +596,6 @@ class MainActivity : AppCompatActivity() {
         }
         main.removeCallbacks(storageRefreshRunnable)
         main.removeCallbacks(downloadStatusTicker)
-        if (catalogUpdate?.cancel() == true) IgebaApiClient.cancelCatalogRequests()
         openListBrowser.close()
         super.onDestroy()
         io.shutdownNow()
@@ -2024,8 +1913,6 @@ class MainActivity : AppCompatActivity() {
                 // 网络设置
                 addSettingsTitle(content, "网络设置")
                 addSettingsItem(content, "当前网络", "WIFI 已连接", null)
-                addSettingsItem(content, "CDN 主地址", "app.ige8.net", null)
-                addSettingsItem(content, "CDN 备地址", "由歌源动态返回", null)
             }
 
             7 -> {
@@ -3599,8 +3486,6 @@ class MainActivity : AppCompatActivity() {
                 method == "PATCH" && path == "/api/v1/player/audio" -> remoteAudio(JSONObject(body))
                 method == "POST" && path == "/api/v1/openlist/session" -> remoteOpenListSession(JSONObject(body))
                 method == "POST" && path == "/api/v1/openlist" -> remoteSaveOpenList(JSONObject(body))
-                method == "POST" && path == "/api/v1/igeba/login/session" -> remoteIgebaLoginSession(JSONObject(body))
-                method == "POST" && path == "/api/v1/igeba/login" -> remoteIgebaLogin(JSONObject(body))
                 path.startsWith("/api/v1/queue/") && method in arrayOf("PATCH", "DELETE") -> {
                     remoteQueueMutation(method, URLDecoder.decode(path.substringAfterLast('/'), "UTF-8"))
                 }
@@ -3684,9 +3569,6 @@ class MainActivity : AppCompatActivity() {
         if (id.isEmpty()) return remoteError(400, "MISSING_SONG_ID", "缺少歌曲 ID")
         val song = remoteSongCache[id] ?: library.allSongs().firstOrNull { stableId(it) == id }
             ?: return remoteError(404, "SONG_NOT_FOUND", "歌曲不存在或搜索结果已过期")
-        if (!isSongReadyForQueue(song) && !song.isOpenList() && song.sourceSongNumber != null && IgebaAccount.session == null) {
-            return remoteError(401, "IGEBA_LOGIN_REQUIRED", "请先在麦动中登录 i歌霸账号")
-        }
         if (orderQueue?.any { stableId(it) == id } == true) {
             return remoteError(409, "ALREADY_QUEUED", "歌曲已在已点列表中")
         }
@@ -3801,50 +3683,6 @@ class MainActivity : AppCompatActivity() {
     private fun remoteOk(data: JSONObject, statusCode: Int = 200): LocalRemoteServer.ApiResponse {
         data.put("ok", true).put("stateVersion", remoteStateVersion)
         return LocalRemoteServer.ApiResponse(statusCode, data.toString())
-    }
-
-    /** 扫码登录：校验手机端配对码是否有效。 */
-    private fun remoteIgebaLoginSession(json: JSONObject): LocalRemoteServer.ApiResponse {
-        if (!igebaLoginSession.allows(json.optString("pairing"))) return remoteIgebaLoginPairingError()
-        return remoteOk(JSONObject())
-    }
-
-    private fun remoteIgebaLoginPairingError(): LocalRemoteServer.ApiResponse =
-        remoteError(403, "IGEBA_LOGIN_PAIRING_REQUIRED", "请在电视上重新打开扫码登录二维码并扫码")
-
-    /** 扫码登录：手机端跨域登录 i歌霸后下发 UserKey，电视端直接导入会话（无需连 app.ige8.net）。 */
-    private fun remoteIgebaLogin(json: JSONObject): LocalRemoteServer.ApiResponse {
-        val pairing = json.optString("pairing")
-        if (!igebaLoginSession.startSave(pairing)) return remoteIgebaLoginPairingError()
-        val userKey = json.optString("userKey").trim()
-        val userId = json.optLong("userId", 0)
-        val nickname = json.optString("nickname")
-        // 回退：旧版手机页面只下发账号密码，由电视端登录（电视网络可能连不上，仅兼容用）。
-        val account = json.optString("account").trim()
-        val password = json.optString("password")
-        val remember = json.optBoolean("remember", true)
-        if (userKey.isEmpty() || userId <= 0) {
-            if (account.isEmpty() || password.isEmpty()) {
-                igebaLoginSession.releaseSave(pairing)
-                return remoteError(400, "IGEBA_CREDENTIALS_REQUIRED", "请重新扫码登录")
-            }
-        }
-        return try {
-            val session = if (userKey.isNotEmpty() && userId > 0) {
-                IgebaAccount.loginWithImportedKey(userId, nickname, userKey)
-            } else {
-                IgebaAccount.login(account, password, remember)
-            }
-            if (!igebaLoginSession.finishSave(pairing) { }) {
-                return remoteIgebaLoginPairingError()
-            }
-            igebaLoginSession.revoke()
-            main.post { toast("i歌霸登录成功：${session.nickname}") }
-            remoteOk(JSONObject().put("message", "登录成功：${session.nickname}"))
-        } catch (e: Exception) {
-            igebaLoginSession.releaseSave(pairing)
-            remoteError(400, "IGEBA_LOGIN_FAILED", e.message?.take(160) ?: "登录失败")
-        }
     }
 
     private fun remoteError(statusCode: Int, code: String, message: String): LocalRemoteServer.ApiResponse =
@@ -4610,11 +4448,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     val muse: SongCatalog
-        /**
-         * 获取 Muse 曲库数据库访问层(供 Fragment 查询歌曲/歌手/排行)。
-         * 
-         * @return 全局 IgebaCatalog 实例
-         */
+        /** 获取曲库访问层(供 Fragment 查询)。当前为空实现，歌曲来自本地与网盘。 */
         get() = library.muse
 
     val playbackPosition: Int
@@ -4997,12 +4831,6 @@ class MainActivity : AppCompatActivity() {
      * 使用 SongOkDownloadManager 下载歌曲到本地。
      */
     private fun downloadSong(song: Song, extraCallback: DownloadCallback? = null, storageChecked: Boolean = false) {
-        if (!song.isOpenList() && song.sourceSongNumber != null && IgebaAccount.session == null) {
-            toast("请先登录 i歌霸账号")
-            showIgebaAccountDialog { refreshSongAdapter() }
-            extraCallback?.onDownloadFailed(song, "请先登录 i歌霸账号")
-            return
-        }
         val generation = downloadGeneration
         fun persistDownload(update: () -> Unit) {
             if (::stateDatabase.isInitialized) runCatching {
@@ -8226,7 +8054,7 @@ class MainActivity : AppCompatActivity() {
         val query = activeSearchQuery.trim().uppercase(Locale.ROOT)
         val requestedPage = browsePage
         val requestVersion = ++browseRequestVersion
-        val pageSize = IgebaCatalog.PAGE_SIZE
+        val pageSize = EmptyCatalog.PAGE_SIZE
         io.execute {
             val localSongs = localSongInventory()
             downloads.asSequence().map { it.song }
@@ -8333,9 +8161,6 @@ class MainActivity : AppCompatActivity() {
         browsePagination?.visibility = View.GONE
 
         val entries = listOf(
-            SettingsEntry(R.drawable.ott_ic_about_us, "i歌霸账号", IgebaAccount.session?.let { "已登录：${it.nickname}" } ?: "登录或注册自己的账号", "设置") {
-                showIgebaAccountDialog { showSettingsPage(false) }
-            },
             SettingsEntry(R.drawable.ott_ic_data_setting, "数据设置", "数据库、歌曲下载、歌曲文件相关设置") { showSettingsSection(1) },
             SettingsEntry(R.drawable.ott_ic_play, "播放设置", "播放器、视频窗口相关设置") { showSettingsSection(2) },
             SettingsEntry(R.drawable.ott_ic_sound, "声音设置") { showSoundSettingsDialog() },
@@ -8359,45 +8184,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSettingsItem(position: Int) {
         activeSettingsEntries.getOrNull(position)?.action?.invoke()
-    }
-
-    private fun showIgebaAccountDialog(onChanged: () -> Unit) {
-        IgebaAccountDialog.show(this, { onChanged() }) { showIgebaScanLoginDialog(onChanged) }
-    }
-
-    /** 扫码登录：电视生成二维码，手机同局域网扫码后在网页填账号密码下发到电视。 */
-    private fun showIgebaScanLoginDialog(onChanged: () -> Unit) {
-        val base = remoteUrl().takeIf { it.isNotBlank() }?.substringBefore("/mobile")
-        if (base == null) {
-            toast("请先连接 Wi-Fi 或有线局域网，再使用扫码登录")
-            return
-        }
-        val pairing = igebaLoginSession.open()
-        val density = resources.displayMetrics.density
-        fun dp(value: Int) = (value * density + 0.5f).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(18), dp(24), dp(12))
-            addView(ImageView(this@MainActivity).apply {
-                setBackgroundColor(Color.WHITE)
-                setImageBitmap(qrBitmap("$base/igeba-login#$pairing", dp(260)))
-                contentDescription = "扫码登录二维码"
-            }, LinearLayout.LayoutParams(dp(280), dp(280)))
-            addView(label("手机连接同一局域网后扫码登录 i歌霸", 17, Color.WHITE).apply {
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(dp(400), dp(56)))
-            addView(label("二维码 5 分钟内有效，关闭后失效", 14, Color.LTGRAY).apply {
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(dp(400), dp(40)))
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("扫码登录 i歌霸")
-            .setView(box)
-            .setPositiveButton("关闭", null)
-            .create()
-        dialog.setOnDismissListener { igebaLoginSession.revoke(pairing) }
-        dialog.showForTv(DialogInterface.BUTTON_POSITIVE)
     }
 
     private fun resetCatalogPlayback() {
@@ -8452,14 +8238,6 @@ class MainActivity : AppCompatActivity() {
                 },
             )
             1 -> listOf(
-                SettingsEntry(
-                    R.drawable.ott_ic_data_upgrade,
-                    "曲库",
-                    "数据库 ${library.muse.songCount()} 首  本地已下载 ${countDownloadedFiles()} 首",
-                    "更新",
-                ) {
-                    updateIgebaCatalog()
-                },
                 SettingsEntry(R.drawable.ott_ic_data_setting,
                     if (store.downloadToOpenList) "网盘加歌" else "U盘加歌",
                     if (store.downloadToOpenList) "扫描网盘歌曲目录并加入曲库检索" else "扫描 maidongktv 歌曲保存目录",
@@ -8484,7 +8262,7 @@ class MainActivity : AppCompatActivity() {
                     saveState()
                     if (autoDeleteSongs) enforceStorageReserve(showResult = true)
                 }, checked = autoDeleteSongs),
-                SettingsEntry(R.drawable.ott_ic_data_upgrade, "重置曲库", "清除本机缓存和已下载歌曲，恢复内置曲库，保留U盘", "重置") { confirmResetDatabase() },
+                SettingsEntry(R.drawable.ott_ic_data_upgrade, "重置曲库", "清除本机缓存和已下载歌曲，保留U盘", "重置") { confirmResetDatabase() },
                 SettingsEntry(R.drawable.ott_ic_setting_storage_space, "硬盘读写权限") { toast(storageStatusText()) },
             )
             2 -> listOf(
@@ -8625,8 +8403,7 @@ class MainActivity : AppCompatActivity() {
         "$label 可用 ${formatSize(space.available)} / 总计 ${formatSize(space.total)}"
     }.getOrElse { it.message ?: "保存位置不可用" }
 
-    private fun downloadedSongDirectory(): File =
-        File(IgebaCatalog.VIDEO_ROOT, IgebaCatalog.CLOUD_SONG_DIR)
+    private fun downloadedSongDirectory(): File = AppPaths.cloudSongsDir
 
     private fun countDownloadedFiles(): Int = localSongInventory().size
 
@@ -8636,7 +8413,7 @@ class MainActivity : AppCompatActivity() {
             result.putIfAbsent(stableId(song), song)
         }
         library.muse.localPathSongs().forEach { song ->
-            val resolved = File(IgebaCatalog.resolveSongFilePath(song))
+            val resolved = song.filename?.takeIf { it.isNotBlank() }?.let { File(AppPaths.cloudSongsDir, it) } ?: return@forEach
             if (SongFileValidator.inspect(
                     resolved,
                     SongFileValidator.requiresTransportStream(resolved),
@@ -8647,7 +8424,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val downloadedFiles = IgebaCatalog.songDirectories()
+        val downloadedFiles = listOf(AppPaths.cloudSongsDir)
             .flatMap { it.listFiles().orEmpty().asIterable() }
             .distinctBy { it.name }
         val inspections = downloadedFiles.asSequence()
@@ -8741,7 +8518,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmResetDatabase() {
         AlertDialog.Builder(this)
             .setTitle("重置曲库")
-            .setMessage("将停止播放和下载，清除本机歌曲缓存、已下载歌曲及点播记录，并恢复安装时内置曲库。收藏、自建歌单、导入文件和U盘内容保留，是否继续？")
+            .setMessage("将停止播放和下载，清除本机歌曲缓存、已下载歌曲及点播记录。收藏、自建歌单、导入文件和U盘内容保留，是否继续？")
             .setNegativeButton("取消", null)
             .setPositiveButton("确认") { _, _ -> resetLocalLibrary() }
             .create().showForTv()
@@ -8762,7 +8539,7 @@ class MainActivity : AppCompatActivity() {
         pendingQueueSongIds.clear()
         pendingQueueCacheNames.clear()
         downloads.forEach { it.cancelled = true }
-        showDatabaseLoading(true, "正在清理本机缓存并恢复内置曲库...", null)
+        showDatabaseLoading(true, "正在清理本机缓存...", null)
         io.execute {
             val result = runCatching {
                 SongOkDownloadManager.resetLocalCache {
@@ -8771,13 +8548,7 @@ class MainActivity : AppCompatActivity() {
                     OwnedSongCacheCleaner.clear(AppPaths.songsDir)
                     OwnedSongCacheCleaner.clear(cacheDir)
                     library.clearRemoteCache()
-                    check(android.database.sqlite.SQLiteDatabase.deleteDatabase(AppPaths.databaseFile)) { "无法清除本机曲库" }
-                    listOf("igeba_catalog.sync", "igeba_catalog.previous", "igeba_catalog.db.install").forEach { name ->
-                        val file = File(AppPaths.databaseDir, name)
-                        check(!file.exists() || file.delete()) { "无法清除曲库临时文件" }
-                    }
-                    CatalogAssets.install()
-                    check(library.muse.open()) { "无法打开内置曲库" }
+                    check(library.muse.open()) { "无法打开曲库" }
                     stateIo.submit { stateDatabase.clearLibraryHistory() }.get()
                 }
             }
@@ -8797,7 +8568,7 @@ class MainActivity : AppCompatActivity() {
                     saveState()
                     hideDownloadProgress()
                     updateBottomBar(null, false)
-                    refreshLibrary { showHomePage(); toast("本机缓存已清除，已恢复内置曲库") }
+                    refreshLibrary { showHomePage(); toast("本机缓存已清除") }
                     Log.i(TAG, "Local library reset completed; USB files preserved")
                 }.onFailure {
                     runCatching { library.muse.open() }
@@ -9463,7 +9234,7 @@ class MainActivity : AppCompatActivity() {
         val pageSize = when (requestedMode) {
             "rank" -> 6
             "singer_list" -> 8
-            else -> IgebaCatalog.PAGE_SIZE
+            else -> EmptyCatalog.PAGE_SIZE
         }
         val key = BrowseCacheKey(
             library.muse,
@@ -10033,11 +9804,6 @@ class MainActivity : AppCompatActivity() {
      * 添加歌曲到已点列表
      */
     private fun addToQueue(song: Song) {
-        if (!isSongReadyForQueue(song) && !song.isOpenList() && song.sourceSongNumber != null && IgebaAccount.session == null) {
-            toast("请先登录 i歌霸账号")
-            showIgebaAccountDialog { refreshSongAdapter() }
-            return
-        }
         if (orderQueue!!.contains(song)) {
             toast("已在列表中: " + song.title)
             return

@@ -7,9 +7,8 @@ class KtvApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instanceRef = this
-        IgebaAccount.initialize(this)
         PersonalMediaStore.init(this)
-        CatalogAssets.init(this)
+        PinyinHelper.init(this)
         Log.i(TAG, "KTV application initialized without native services")
     }
 

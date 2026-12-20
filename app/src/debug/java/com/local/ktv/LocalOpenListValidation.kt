@@ -12,23 +12,6 @@ import java.util.concurrent.TimeUnit
 /** Loopback OpenList fixture: exercises the production resolver, downloader and storage. */
 internal object LocalOpenListValidation {
     fun run(sample: File, record: (String) -> Unit) {
-        val context = KtvApplication.getInstance()
-        val fixtureFile = File(context.cacheDir, "issue-validation-session.bin")
-        val vault = IgebaSessionVault(context, fixtureFile)
-        try {
-            val data = org.json.JSONObject().put("userId", 123L).put("nickname", "本机测试")
-                .put("cookies", org.json.JSONArray())
-                .put("credentials", org.json.JSONObject().put("account", "local-fixture-account").put("password", "fixture-only-secret"))
-            vault.save(data)
-            val encoded = fixtureFile.readBytes().toString(Charsets.ISO_8859_1)
-            check(!encoded.contains("fixture-only-secret") && !encoded.contains("local-fixture-account"))
-            val restored = checkNotNull(IgebaSessionVault(context, fixtureFile).load())
-            check(restored.getJSONObject("credentials").getString("password") == "fixture-only-secret")
-            check(restored.getLong("userId") == 123L)
-            vault.clear()
-            check(IgebaSessionVault(context, fixtureFile).load() == null)
-            record("VAULT encrypted-reopen-and-clear pass=true")
-        } finally { vault.clear() }
         val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         val base = "http://127.0.0.1:${server.localPort}"
         val worker = Thread {

@@ -16,8 +16,8 @@ internal object SongSearch {
         if (key.isNotEmpty() && key.all { it in 'A'..'Z' || it.isWhitespace() }) {
             val singer = listOfNotNull(song.singer, song.singerNames).joinToString(" ")
             return runCatching {
-                IgebaCatalogBootstrapper.initials(singer).contains(key) ||
-                    IgebaCatalogBootstrapper.fullPinyin(singer).contains(key)
+                PinyinHelper.initials(singer).contains(key) ||
+                    PinyinHelper.fullPinyin(singer).contains(key)
             }.getOrDefault(false)
         }
         return false
