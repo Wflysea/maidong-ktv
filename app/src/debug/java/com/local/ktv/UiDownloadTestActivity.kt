@@ -23,7 +23,7 @@ class UiDownloadTestActivity : Activity() {
     private var downloadStarted = 0L
     private var resumedAt = 0L
     private val song = Song().apply {
-        id = "igeba:song:30000458"
+        id = "song:30000458"
         sourceSongNumber = "30000458"
         title = "下载及续传验证"
         singer = "测试"

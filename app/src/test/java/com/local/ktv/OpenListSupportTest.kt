@@ -201,9 +201,9 @@ class OpenListSupportTest {
             writeBytes(bytes)
         }
         try {
-            val catalogNas = Song().apply { id = "igeba:song:1001"; sourceSongNumber = "1001"; title = "红尘情歌"; remote = true }
-            val catalogLocal = Song().apply { id = "igeba:song:1002"; sourceSongNumber = "1002"; title = "晴天"; remote = true }
-            val catalogOnline = Song().apply { id = "igeba:song:1003"; sourceSongNumber = "1003"; title = "在线歌"; remote = true }
+            val catalogNas = Song().apply { id = "song:1001"; sourceSongNumber = "1001"; title = "红尘情歌"; remote = true }
+            val catalogLocal = Song().apply { id = "song:1002"; sourceSongNumber = "1002"; title = "晴天"; remote = true }
+            val catalogOnline = Song().apply { id = "song:1003"; sourceSongNumber = "1003"; title = "在线歌"; remote = true }
             val sources = listOf(
                 Song().apply {
                     id = OpenListPaths.songId("http://nas:5244", "/KTV/红尘情歌.mp4")

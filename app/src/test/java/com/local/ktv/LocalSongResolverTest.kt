@@ -62,7 +62,7 @@ class LocalSongResolverTest {
 
     private fun catalogSong(number: String, name: String) = Song().apply {
         sourceSongNumber = number
-        id = "igeba:song:$number"
+        id = "song:$number"
         title = "晴天"
         singer = "周杰伦"
         filename = name
@@ -83,7 +83,7 @@ class LocalSongResolverTest {
         assertEquals("晴天", song.title)
         assertEquals("周杰伦", song.singer)
         assertEquals(2, song.sourceVoiceChannel)
-        assertEquals("igeba:song:00522920", song.id)
+        assertEquals("song:00522920", song.id)
         assertEquals(file.canonicalPath, song.path)
         assertTrue(SongSearch.matches(song, "晴天", null, false))
     }
@@ -96,7 +96,7 @@ class LocalSongResolverTest {
             downloadUrl = "https://example.invalid/expired"
         }
         File(file.parentFile, file.name + ".complete.json").writeText(
-            JSONObject().put("provider", "igeba").put("SongNumber", "00522920")
+            JSONObject().put("provider", "local").put("SongNumber", "00522920")
                 .put("bytes", file.length()).put("song", saved.toJson()).toString())
         val song = LocalSongResolver.resolve(listOf(file), { emptyList() }, { emptyList() }).single()
         assertEquals("晴天", song.title)
@@ -109,7 +109,7 @@ class LocalSongResolverTest {
     @Test fun invalidCompletionRecordDoesNotMisidentifyManualSong() {
         val file = temporary.newFile("陈奕迅-十年.mkv").apply { writeText("media") }
         File(file.parentFile, file.name + ".complete.json").writeText(
-            JSONObject().put("provider", "igeba").put("SongNumber", "00522920")
+            JSONObject().put("provider", "local").put("SongNumber", "00522920")
                 .put("bytes", file.length() + 1).put("song", catalogSong("00522920", file.name).toJson()).toString())
         val song = LocalSongResolver.resolve(listOf(file), { emptyList() }, { emptyList() }).single()
         assertEquals("十年", song.title)
