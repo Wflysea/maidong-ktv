@@ -41,6 +41,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.View.OnFocusChangeListener
 import android.view.View.OnTouchListener
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -424,16 +426,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        getWindow().getDecorView().setSystemUiVisibility(
-            (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+    /** 进入沉浸式全屏：API 30+ 用 WindowInsetsController，旧版本回退到系统 UI 标志。 */
+    @Suppress("DEPRECATION")
+    private fun enterImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     or View.SYSTEM_UI_FLAG_FULLSCREEN
                     or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                     or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                     or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
-        )
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            )
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enterImmersiveMode()
         // 使用新的横屏TV布局
         setContentView(R.layout.activity_main)
         applyResponsiveLayout()
@@ -3992,7 +4009,12 @@ class MainActivity : AppCompatActivity() {
             val name =
                 (if (now == null) "ktv" else safeFileName(now.title + "-" + now.singer)) + "-" + stamp + ".m4a"
             currentRecording = File(dir, name)
-            recorder = MediaRecorder()
+            recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(this@MainActivity)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
             recorder!!.setAudioSource(MediaRecorder.AudioSource.MIC)
             recorder!!.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             recorder!!.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
@@ -4035,7 +4057,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scoreSummary(): String {
-        if (store.lastScore <= 0 || store.lastScoreSong == null || store.lastScoreSong.isEmpty()) return "暂无评分"
+        if (store.lastScore <= 0 || store.lastScoreSong.isEmpty()) return "暂无评分"
         return store.lastScore.toString() + " 分  " + store.lastScoreSong
     }
 
