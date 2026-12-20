@@ -3,7 +3,6 @@ package com.local.ktv
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -25,17 +24,10 @@ object SongOkDownloadManager {
     private class Job(val filename: String, var destination: SongStorage.Choice = SongStorage.choice(),
                       val source: OpenListConfig? = null, val cloud: OpenListConfig? = null,
                       val copyExisting: Boolean = false) {
-        @Volatile var activeDownload: Pair<Long, String>? = null
         var staging: File? = null
         val cancelled = AtomicBoolean(false)
-        val readersStopped = AtomicBoolean(false)
-        val connections = java.util.concurrent.CopyOnWriteArraySet<HttpURLConnection>()
-        val inFlight = hashMapOf<Long, Long>()
-        var headerNanos = 0L
-        var readNanos = 0L
         var writeNanos = 0L
         var callbackNanos = 0L
-        var requests = 0
         var lastProgressTime = 0L
         var lastProgressValue = -1
         val createdAt = System.nanoTime()
@@ -43,7 +35,6 @@ object SongOkDownloadManager {
         @Volatile var connection: HttpURLConnection? = null
         @Volatile var transferred = 0L
         val rate = TransferRate()
-        @Volatile var fetchingRanges = false
         @Volatile var total = 0L
         @Volatile var received = 0L
         @Volatile var progress = 0
@@ -51,33 +42,17 @@ object SongOkDownloadManager {
     fun transferStatus(song: Song): Pair<Int, Long>? {
         val job = jobs[key(song)]?.takeUnless { it.cancelled.get() } ?: return null
         return synchronized(job) {
-        val speed = job.rate.bytesPerSecond()
-        val percent = if (job.total > 0) ((job.received + job.inFlight.values.sum()) * 100 / job.total).toInt().coerceIn(0, 99) else job.progress
-        percent to speed
+            val speed = job.rate.bytesPerSecond()
+            val percent = if (job.total > 0) (job.received * 100 / job.total).toInt().coerceIn(0, 99) else job.progress
+            percent to speed
         }
     }
 
-    private data class Block(val bytes: ByteArray, val end: Long, val total: Long)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val locks = ConcurrentHashMap<String, Any>()
     private val spaceBudget = DownloadSpaceBudget()
     private val io = Executors.newFixedThreadPool(3)
-    private val rangeIo = Executors.newFixedThreadPool(RangeBudget.TOTAL)
-    @Volatile private var playingId: String? = null
-
-    fun prioritize(song: Song?) {
-        playingId = song?.let { key(it) }
-    }
-
-    private fun rangeLimit(id: String): Int {
-        val active = jobs.entries.filter { it.value.fetchingRanges && !it.value.cancelled.get() }
-            .sortedBy { it.value.createdAt }.map { it.key }
-        return RangeBudget.limit(id, active, playingId)
-    }
     @Volatile private var resetting = false
-    @Volatile internal var reclaimCache: ((SongStorage.Choice, Long) -> Unit)? = null
-    private val orderLock = Any()
-    @Volatile internal var orderSnapshot: (() -> List<String>)? = null
 
     /** Cancel and drain writers before clearing local files; never delete USB files here. */
     fun resetLocalCache(clear: () -> Unit) {
@@ -88,7 +63,6 @@ object SongOkDownloadManager {
                 snapshot.values.forEach { job ->
                     job.cancelled.set(true)
                     job.connection?.disconnect()
-                    job.connections.forEach { it.disconnect() }
                 }
             }
         }
@@ -140,7 +114,6 @@ object SongOkDownloadManager {
     @JvmStatic fun cancelDownload(song: Song) {
         jobs[key(song)]?.let { job ->
             job.cancelled.set(true); job.connection?.disconnect()
-            job.connections.forEach { it.disconnect() }
         }
     }
     @JvmStatic fun deleteCache(song: Song): Boolean {
@@ -215,11 +188,9 @@ object SongOkDownloadManager {
                         it.onDownloadFailed(song, error.message?.take(180) ?: "下载失败")
                     }
                 } finally {
-                    job.readersStopped.set(true)
-                    job.connections.forEach { it.disconnect() }
                     job.connection?.disconnect()
                     val elapsed = (System.nanoTime() - job.createdAt) / 1_000_000
-                    android.util.Log.i("SongOkDownload", "传输统计 song=$id elapsedMs=$elapsed bytes=${job.transferred} requests=${job.requests} headerMs=${job.headerNanos / 1_000_000} readMs=${job.readNanos / 1_000_000} writeMs=${job.writeNanos / 1_000_000} callbackMs=${job.callbackNanos / 1_000_000}")
+                    android.util.Log.i("SongOkDownload", "传输统计 song=$id elapsedMs=$elapsed bytes=${job.transferred} writeMs=${job.writeNanos / 1_000_000} callbackMs=${job.callbackNanos / 1_000_000}")
                     spaceBudget.release(id)
                     job.staging?.deleteRecursively()
                     jobs.remove(id,job)

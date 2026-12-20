@@ -213,10 +213,7 @@ class MainActivity : AppCompatActivity() {
      * @return 当前播放的歌曲,未播放时返回 null
      */
     var currentSong: Song? = null
-        private set(value) {
-            field = value
-            SongOkDownloadManager.prioritize(value)
-        }
+        private set
     private var currentVocalPath = ""
     private var lyricCurrent: TextView? = null
     private var lyricNext: TextView? = null
@@ -498,10 +495,6 @@ class MainActivity : AppCompatActivity() {
                 if (playWhenPrepared) startVocalIfReady() else pauseVocalIfReady()
             }
         }
-        SongOkDownloadManager.orderSnapshot = { store.orderQueue.mapNotNull { it.sourceSongNumber } }
-        SongOkDownloadManager.reclaimCache = { choice, requiredAvailable ->
-            purgeColdDownloadedFiles(choice, requiredAvailable)
-        }
         // 初始化新布局的 UI 组件
         initTvLayout()
         // 待新目录和个人记录迁移完成后再恢复播放。
@@ -607,8 +600,6 @@ class MainActivity : AppCompatActivity() {
         releaseVocalPlayer()
         if (::playbackEngine.isInitialized) playbackEngine.release()
         remoteServer.stop()
-        SongOkDownloadManager.orderSnapshot = null
-        SongOkDownloadManager.reclaimCache = null
         if (libraryDelegate.isInitialized()) library.muse.close()
         stateIo.shutdown()
         runCatching { stateIo.awaitTermination(2, TimeUnit.SECONDS) }
