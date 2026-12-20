@@ -21,6 +21,7 @@ import android.media.MediaPlayer.OnPreparedListener
 import android.media.MediaPlayer.TrackInfo
 import android.media.MediaRecorder
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -2854,11 +2855,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNetworkDialog() {
-        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager?
-        val info = if (cm == null) null else cm.getActiveNetworkInfo()
+        val net = currentNetStatus()
         val message =
-            ("网络状态：" + (if (info != null && info.isConnected()) "已连接" else "未连接")
-                    + "\n网络类型：" + (if (info == null) "未知" else info.getTypeName())
+            ("网络状态：" + (if (net.connected) "已连接" else "未连接")
+                    + "\n网络类型：" + net.typeName
                     + "\n曲库源：" + prefs()!!.getString(KEY_CATALOG_URL, "未设置")
                     + "\n本地曲库：" + library.allSongs().size + " 首")
         AlertDialog.Builder(this)
@@ -3896,13 +3896,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun networkSummary(): String {
-        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager?
-        val info = if (cm == null) null else cm.getActiveNetworkInfo()
+        val net = currentNetStatus()
         val wifi = getApplicationContext().getSystemService(WIFI_SERVICE) as WifiManager?
         val wifiState =
             if (wifi == null) "未知" else (if (wifi.isWifiEnabled()) "已开启" else "已关闭")
-        return ("连接：" + (if (info != null && info.isConnected()) "已连接" else "未连接")
-                + "\n类型：" + (if (info == null) "未知" else info.getTypeName())
+        return ("连接：" + (if (net.connected) "已连接" else "未连接")
+                + "\n类型：" + net.typeName
                 + "\nWiFi：" + wifiState
                 + "\nIP：" + localIp())
     }
@@ -8284,10 +8283,36 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private fun isNetworkConnected(): Boolean {
-        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-        return manager?.activeNetworkInfo?.isConnected == true
+    /** 网络状态快照：API 23+ 用 NetworkCapabilities，旧版本回退到已废弃接口（仅降级时用）。 */
+    private data class NetStatus(val connected: Boolean, val typeName: String)
+
+    private fun currentNetStatus(): NetStatus {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return NetStatus(false, "未知")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val network = cm.activeNetwork ?: return NetStatus(false, "未连接")
+            val caps = cm.getNetworkCapabilities(network) ?: return NetStatus(false, "未连接")
+            val connected = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)
+            val type = when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "WIFI"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "以太网"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "移动网络"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+                else -> "其他网络"
+            }
+            return NetStatus(connected, if (connected) type else "未连接")
+        }
+        @Suppress("DEPRECATION")
+        val info = cm.activeNetworkInfo
+        @Suppress("DEPRECATION")
+        return NetStatus(info?.isConnected == true, info?.typeName ?: "未知")
     }
+
+    private fun isNetworkConnected(): Boolean = currentNetStatus().connected
 
     private fun networkStatusText(): String = if (isNetworkConnected()) "已连接" else "未连接"
 
