@@ -426,26 +426,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 进入沉浸式全屏：API 30+ 用 WindowInsetsController，旧版本回退到系统 UI 标志。 */
+    /** 用旧接口设置沉浸式全屏（API 30 以下，或新接口不可用时的降级方案）。 */
     @Suppress("DEPRECATION")
+    private fun enterImmersiveLegacy() {
+        window.decorView.setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        )
+    }
+
+    /**
+     * 进入沉浸式全屏。API 30+ 优先用 WindowInsetsController；
+     * 个别电视 ROM 上新接口会抛异常，这里逐项兜底，任何失败都回退旧接口，
+     * 且整体吞掉异常，绝不因设置全屏导致应用启动崩溃。
+     */
     private fun enterImmersiveMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let { controller ->
-                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                controller.systemBarsBehavior =
-                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        } else {
-            window.decorView.setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            )
+            val ok = runCatching {
+                window.setDecorFitsSystemWindows(false)
+                val controller = window.insetsController
+                if (controller == null) false else {
+                    controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    controller.systemBarsBehavior =
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    true
+                }
+            }.getOrDefault(false)
+            if (ok) return
         }
+        runCatching { enterImmersiveLegacy() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
