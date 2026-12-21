@@ -175,7 +175,6 @@ class MainActivity : AppCompatActivity() {
     }
     private val visibleSongs: MutableList<Song> = ArrayList<Song>()
     private val visibleSingers: MutableList<Array<String?>?> = ArrayList<Array<String?>?>()
-    private val visiblePlaylists: MutableList<Array<String?>> = ArrayList()
     private val orderQueue: MutableList<Song>? = store.orderQueue
     private val sangHistory = store.sangHistory
 
@@ -743,8 +742,7 @@ class MainActivity : AppCompatActivity() {
                 }
         }
         listOf(
-            R.id.home_card_regular, R.id.home_card_favorite, R.id.home_card_category,
-            R.id.home_card_song, R.id.home_card_singer, R.id.home_card_local,
+            R.id.home_card_regular, R.id.home_card_favorite, R.id.home_card_local,
         ).forEach { id ->
             findViewById<TextView?>(id)?.apply { textSize = 15f; setPadding(dp(8), dp(8), dp(8), dp(8)) }
         }
@@ -6140,13 +6138,10 @@ class MainActivity : AppCompatActivity() {
     /** 首页视频歌手  */
     private var homePlayerSinger: TextView? = null
 
-    /** 首页4个分类卡片  */
-    private var homeCardSong: TextView? = null
-    private var homeCardSinger: TextView? = null
+    /** 首页快捷卡片(常唱/收藏/本地)  */
     private var homeCardLocal: TextView? = null
     private var homeCardRegular: TextView? = null
     private var homeCardFavorite: TextView? = null
-    private var homeCardCategory: TextView? = null
 
     /** 当前歌曲顶部提示(用于子页面左列)  */
     private var textCurrentSongTip: TextView? = null
@@ -6225,9 +6220,6 @@ class MainActivity : AppCompatActivity() {
 
     /** 当前分类索引  */
     private var currentCategoryIndex = 0
-
-    private var categoryParentPage = 0
-    private var categoryParentQuery = ""
 
     private fun label(text: String?, sp: Int, color: Int): TextView {
         val view = TextView(this)
@@ -6387,12 +6379,9 @@ class MainActivity : AppCompatActivity() {
         val homeVideoPlaceholder = findViewById<KtvVideoView?>(R.id.home_video_background)
         homePlayerTitle = findViewById<TextView?>(R.id.home_player_song_title)
         homePlayerSinger = findViewById<TextView?>(R.id.home_player_song_singer)
-        homeCardSong = findViewById<TextView?>(R.id.home_card_song)
-        homeCardSinger = findViewById<TextView?>(R.id.home_card_singer)
         homeCardLocal = findViewById<TextView?>(R.id.home_card_local)
         homeCardRegular = findViewById<TextView?>(R.id.home_card_regular)
         homeCardFavorite = findViewById<TextView?>(R.id.home_card_favorite)
-        homeCardCategory = findViewById<TextView?>(R.id.home_card_category)
 
         // ===== 子页面外壳 =====
         textCurrentSongTip = findViewById<TextView?>(R.id.text_current_song_tip)
@@ -6420,13 +6409,10 @@ class MainActivity : AppCompatActivity() {
         if (btnBottomSettings != null) btnBottomSettings!!.setOnClickListener(View.OnClickListener { v: View? -> showSettingsPage() })
         if (btnBottomExit != null) btnBottomExit!!.setOnClickListener(View.OnClickListener { v: View? -> showExitDialog() })
 
-        // 设置首页分类卡片点击事件
-        if (homeCardSong != null) homeCardSong!!.setOnClickListener(View.OnClickListener { v: View? -> showSearchPage() })
-        if (homeCardSinger != null) homeCardSinger!!.setOnClickListener(View.OnClickListener { v: View? -> loadSingers() })
+        // 设置首页快捷卡片点击事件
         if (homeCardLocal != null) homeCardLocal!!.setOnClickListener(View.OnClickListener { v: View? -> showLocalPage() })
         if (homeCardRegular != null) homeCardRegular!!.setOnClickListener(View.OnClickListener { v: View? -> loadSangHistory() })
         if (homeCardFavorite != null) homeCardFavorite!!.setOnClickListener(View.OnClickListener { v: View? -> loadFavorites() })
-        if (homeCardCategory != null) homeCardCategory!!.setOnClickListener(View.OnClickListener { v: View? -> loadCategoryPlaylists() })
         // 原版始终保留同一个视频窗口，仅在首页、子页和全屏间调整边界。
         // 两个 XML View 只用于提供精确的布局锚点，避免页面操作重建解码 Surface。
         homeVideoPlaceholder?.visibility = View.GONE
@@ -6528,8 +6514,7 @@ class MainActivity : AppCompatActivity() {
         listOfNotNull(
             btnTopSearch, btnTopOrder, btnTopVocal, btnTopNext, btnTopPause, btnTopReplay, btnTopTone,
             btnBottomGuess, btnBottomMobileOrder, btnBottomSettings, btnBottomExit, btnBack, btnPrevPage, btnNextPage,
-            homeCardSong, homeCardSinger, homeCardLocal, homeCardRegular,
-            homeCardFavorite, homeCardCategory,
+            homeCardLocal, homeCardRegular, homeCardFavorite,
         ).forEach(::installPressFeedback)
         listOfNotNull(homePlayerHost, subPagePlayerHost).forEach(TvFocusStyler::preserveBackground)
         configureTvFocusNavigation()
@@ -6541,14 +6526,7 @@ class MainActivity : AppCompatActivity() {
                 activeSettingsEntries.getOrNull(position)?.takeIf { it.checked == null }?.action?.invoke()
                 return@OnItemClickListener
             }
-            if (browseMode == "quick" || browseMode == "category_list") return@OnItemClickListener
-            if ("singer_list" == browseMode) {
-                if (position < visibleSingers.size) {
-                    val singer = visibleSingers.get(position)!!
-                    loadSingerSongs(singer[0], singer[1])
-                }
-                return@OnItemClickListener
-            }
+            if (browseMode == "quick") return@OnItemClickListener
             if (position < visibleSongs.size) {
                 val song = visibleSongs.get(position)
                 if (currentTabIndex == -1) {
@@ -6579,7 +6557,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         songList!!.setOnItemLongClickListener(OnItemLongClickListener { parent: AdapterView<*>?, view: View?, position: Int, id: kotlin.Long ->
-            if ("settings" == browseMode || "singer_list" == browseMode) return@OnItemLongClickListener false
+            if ("settings" == browseMode) return@OnItemLongClickListener false
             if (position < 0 || position >= visibleSongs.size) return@OnItemLongClickListener false
             val song = visibleSongs.get(position)
             if (currentTabIndex == 4) {
@@ -6913,33 +6891,6 @@ class MainActivity : AppCompatActivity() {
         return listOf(playback, downloading).filter { it.isNotEmpty() }.joinToString("    ")
     }
 
-    /** 顶栏搜索按钮 - 跳到搜索页  */
-    private fun showSearchPage() {
-        searchScope = "song"
-        activeSearchQuery = ""
-        setSearchText("")
-        showSubPageShell("主页 / 歌名")
-        currentTabIndex = 0
-        setupTabs()
-        currentCategories.clear()
-        currentCategories.add("全部")
-        currentCategoryIndex = 0
-        searchLanguage = "全部"
-        updateCategories()
-        performSearch()
-        io.execute {
-            val languages = if (library.muse.isAvailable()) library.muse.languages() else emptyList()
-            main.post {
-                if (currentTabIndex != 0 || searchScope != "song") return@post
-                currentCategories.clear()
-                currentCategories.add("全部")
-                currentCategories.addAll(languages)
-                currentCategoryIndex = currentCategories.indexOf(searchLanguage).coerceAtLeast(0)
-                updateCategories()
-            }
-        }
-    }
-
     private fun showQuickSearchPage() {
         searchScope = "quick"
         activeSearchQuery = ""
@@ -6992,10 +6943,6 @@ class MainActivity : AppCompatActivity() {
                 updateCategories()
             }
         }
-    }
-
-    private fun showAllSongsPage() {
-        showSearchPage()
     }
 
     /** 底栏"猜你想唱" - 加载推荐歌曲  */
@@ -7153,8 +7100,8 @@ class MainActivity : AppCompatActivity() {
             tabContainer!!.setVisibility(View.GONE)
             return
         } else {
-            tabs = arrayOf<String>("全网", "本地")
-            targets = intArrayOf(0, 10)
+            tabs = arrayOf<String>("本地")
+            targets = intArrayOf(10)
         }
         tabContainer!!.setVisibility(View.VISIBLE)
 
@@ -7171,8 +7118,6 @@ class MainActivity : AppCompatActivity() {
             tab.setOnClickListener {
                 currentTabIndex = index
                 when (index) {
-                    0 -> showAllSongsPage()
-                    1 -> loadSingers()
                     2 -> loadLanguages()
                     3 -> loadWordCounts()
                     4 -> loadOrderedList()
@@ -7231,43 +7176,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun configureTvFocusNavigation() {
         btnTopSearch?.nextFocusDownId = R.id.home_player_container
-        btnTopOrder?.nextFocusDownId = R.id.home_card_song
-        btnTopVocal?.nextFocusDownId = R.id.home_card_song
-        btnTopNext?.nextFocusDownId = R.id.home_card_song
-        btnTopPause?.nextFocusDownId = R.id.home_card_song
-        btnTopReplay?.nextFocusDownId = R.id.home_card_song
-        btnTopTone?.nextFocusDownId = R.id.home_card_song
+        btnTopOrder?.nextFocusDownId = R.id.home_player_container
+        btnTopVocal?.nextFocusDownId = R.id.home_player_container
+        btnTopNext?.nextFocusDownId = R.id.home_player_container
+        btnTopPause?.nextFocusDownId = R.id.home_player_container
+        btnTopReplay?.nextFocusDownId = R.id.home_player_container
+        btnTopTone?.nextFocusDownId = R.id.home_player_container
 
         homePlayerHost?.nextFocusUpId = R.id.btn_top_search
         homePlayerHost?.nextFocusDownId = R.id.home_card_regular
-        homePlayerHost?.nextFocusRightId = R.id.home_card_song
+        homePlayerHost?.nextFocusRightId = View.NO_ID
 
-        homeCardSong?.nextFocusUpId = R.id.btn_top_pause
-        homeCardSong?.nextFocusLeftId = R.id.home_player_container
-        homeCardSong?.nextFocusDownId = R.id.home_card_singer
-        homeCardSong?.nextFocusRightId = View.NO_ID
-        homeCardSinger?.nextFocusUpId = R.id.home_card_song
-        homeCardSinger?.nextFocusDownId = R.id.home_card_local
-        homeCardSinger?.nextFocusRightId = View.NO_ID
-        homeCardLocal?.nextFocusUpId = R.id.home_card_singer
-        homeCardLocal?.nextFocusLeftId = R.id.home_card_category
-        homeCardLocal?.nextFocusDownId = R.id.btn_bottom_settings
-        homeCardLocal?.nextFocusRightId = View.NO_ID
+        // 底部横排: 常唱 -> 收藏 -> 本地
         homeCardRegular?.nextFocusUpId = R.id.home_player_container
         homeCardRegular?.nextFocusRightId = R.id.home_card_favorite
         homeCardRegular?.nextFocusDownId = R.id.btn_bottom_guess
-        homeCardFavorite?.nextFocusUpId = R.id.btn_top_search
+        homeCardFavorite?.nextFocusUpId = R.id.home_player_container
         homeCardFavorite?.nextFocusLeftId = R.id.home_card_regular
-        homeCardFavorite?.nextFocusRightId = R.id.home_card_category
+        homeCardFavorite?.nextFocusRightId = R.id.home_card_local
         homeCardFavorite?.nextFocusDownId = R.id.btn_bottom_guess
-        homeCardCategory?.nextFocusUpId = R.id.btn_top_pause
-        homeCardCategory?.nextFocusLeftId = R.id.home_card_favorite
-        homeCardCategory?.nextFocusRightId = R.id.home_card_local
-        homeCardCategory?.nextFocusDownId = R.id.btn_bottom_settings
+        homeCardLocal?.nextFocusUpId = R.id.home_player_container
+        homeCardLocal?.nextFocusLeftId = R.id.home_card_favorite
+        homeCardLocal?.nextFocusRightId = View.NO_ID
+        homeCardLocal?.nextFocusDownId = R.id.btn_bottom_settings
 
         btnBottomGuess?.nextFocusUpId = R.id.home_card_regular
         btnBottomGuess?.nextFocusRightId = R.id.btn_bottom_mobile_order
-        btnBottomMobileOrder?.nextFocusUpId = R.id.home_card_local
+        btnBottomMobileOrder?.nextFocusUpId = R.id.home_card_regular
         btnBottomMobileOrder?.nextFocusLeftId = R.id.btn_bottom_guess
         btnBottomMobileOrder?.nextFocusRightId = R.id.btn_bottom_settings
         btnBottomSettings?.nextFocusUpId = R.id.home_card_local
@@ -7490,85 +7425,6 @@ class MainActivity : AppCompatActivity() {
             ?.hideSoftInputFromWindow(input.windowToken, 0)
     }
 
-    private fun loadCategoryPlaylists() {
-        searchScope = "playlist"
-        activeSearchQuery = ""
-        setSearchText("")
-        currentTabIndex = 2
-        showSubPageShell("主页 / 分类")
-        setupTabs()
-        currentCategories.clear()
-        currentCategoryIndex = -1
-        updateCategories()
-        browseMode = "category_list"
-        browseParam = ""
-        browsePage = 0
-        loadCategoryPlaylistPage("")
-    }
-
-    private fun returnToCategoryPlaylists() {
-        searchScope = "playlist"
-        activeSearchQuery = categoryParentQuery
-        setSearchText(categoryParentQuery)
-        currentTabIndex = 2
-        showSubPageShell("主页 / 分类")
-        setupTabs()
-        currentCategories.clear()
-        currentCategoryIndex = -1
-        updateCategories()
-        browseMode = "category_list"
-        browseParam = categoryParentQuery
-        browsePage = categoryParentPage
-        loadCategoryPlaylistPage(categoryParentQuery)
-    }
-
-    private fun loadCategoryPlaylistPage(query: String = activeSearchQuery) {
-        browseMode = "category_list"
-        browseParam = query
-        val requestVersion = ++browseRequestVersion
-        val requestedPage = browsePage
-        val requestedQuery = query.trim()
-        val pageSize = 12
-        io.execute {
-            val playlists = library.muse.categoryPlaylists(requestedQuery, requestedPage * pageSize, pageSize)
-            val total = library.muse.categoryPlaylistCount(requestedQuery)
-            main.post {
-                if (requestVersion != browseRequestVersion || browseMode != "category_list" ||
-                    browsePage != requestedPage || activeSearchQuery != requestedQuery
-                ) return@post
-                browseTotalCount = total
-                browseTotalPages = (total + pageSize - 1) / pageSize
-                visiblePlaylists.clear()
-                visiblePlaylists.addAll(playlists)
-                songList?.apply {
-                    dividerHeight = 0
-                    adapter = PlaylistGridAdapter(this@MainActivity, playlists) { playlist ->
-                        openCategoryPlaylist(playlist)
-                    }
-                }
-                updatePageInfo()
-            }
-        }
-    }
-
-    private fun openCategoryPlaylist(playlist: Array<String?>) {
-        categoryParentPage = browsePage
-        categoryParentQuery = activeSearchQuery
-        clearSearchForFilterChange()
-        showSubPageShell("主页 / 分类 / ${playlist.getOrNull(1).orEmpty()}")
-        currentTabIndex = 2
-        setupTabs()
-        searchScope = "playlist_songs"
-        searchContextId = playlist.getOrNull(0).orEmpty()
-        currentCategories.clear()
-        currentCategoryIndex = -1
-        updateCategories()
-        browseMode = "playlist_id"
-        browseParam = playlist.getOrNull(0).orEmpty()
-        browsePage = 0
-        loadBrowsePage()
-    }
-
     private fun loadQuickSearchPage(query: String = activeSearchQuery) {
         browseMode = "quick"
         browseParam = query
@@ -7662,82 +7518,6 @@ class MainActivity : AppCompatActivity() {
     /**
      * 加载歌手列表
      */
-    private fun loadSingers() {
-        searchScope = "singer"
-        activeSearchQuery = ""
-        setSearchText("")
-        currentTabIndex = 1
-        showSubPageShell("主页 / 歌星")
-        setupTabs()
-        listTitle!!.setText("歌星点歌")
-        currentCategories.clear()
-        currentCategories.add("全部")
-        currentCategories.add("大陆男")
-        currentCategories.add("大陆女")
-        currentCategories.add("港台男")
-        currentCategories.add("港台女")
-        currentCategories.add("中国组合")
-        currentCategories.add("外国组合")
-        currentCategoryIndex = 0
-        updateCategories()
-        browsePage = 0
-        loadSingerList("全部")
-    }
-
-    private fun loadSingerList(type: String?, query: String = activeSearchQuery) {
-        browseMode = "singer_list"
-        browseParam = type
-        if (!library.muse.isAvailable()) {
-            catalogRefreshPending = true
-            busy(true, "曲库加载中...")
-            return
-        }
-        val requestVersion = ++browseRequestVersion
-        val requestedPage = browsePage
-        val requestedType = type.orEmpty()
-        val requestedQuery = query.trim()
-        val pageSize = 8
-        val offset = requestedPage * pageSize
-        val (areaFilter, typeFilter) = singerFilter(type)
-        io.execute(Runnable {
-            val singers: MutableList<Array<String?>> = if (requestedQuery.isEmpty()) {
-                library.muse.singers(areaFilter, typeFilter, offset, pageSize)
-            } else {
-                library.muse.searchSingers(requestedQuery, areaFilter, typeFilter, offset, pageSize)
-            }
-            val total = if (requestedQuery.isEmpty()) {
-                library.muse.singerCount(areaFilter, typeFilter)
-            } else {
-                library.muse.searchSingerCount(requestedQuery, areaFilter, typeFilter)
-            }
-            main.post(Runnable {
-                if (requestVersion != browseRequestVersion || browseMode != "singer_list" ||
-                    browseParam.orEmpty() != requestedType || browsePage != requestedPage ||
-                    activeSearchQuery != requestedQuery
-                ) return@Runnable
-                browseTotalCount = total
-                browseTotalPages = (total + pageSize - 1) / pageSize
-                visibleSingers.clear()
-                visibleSingers.addAll(singers)
-                songList!!.dividerHeight = 0
-                songList!!.adapter = SingerGridAdapter(this, singers) { singer ->
-                    loadSingerSongs(singer.getOrNull(0), singer.getOrNull(1))
-                }
-                updatePageInfo()
-            })
-        })
-    }
-
-    private fun singerFilter(category: String?): Pair<String, String> = when (category) {
-        "大陆男" -> "大陆" to "男"
-        "大陆女" -> "大陆" to "女"
-        "港台男" -> "港台" to "男"
-        "港台女" -> "港台" to "女"
-        "中国组合" -> "中国" to "组合"
-        "外国组合" -> "外国" to "组合"
-        else -> "" to ""
-    }
-
     private fun loadSingerSongs(singerId: String?, singerName: String?) {
         searchScope = "singer_songs"
         searchContextId = singerId.orEmpty()
@@ -8913,22 +8693,6 @@ class MainActivity : AppCompatActivity() {
                 val category = currentCategories.get(index)
                 clearSearchForFilterChange()
                 when (currentTabIndex) {
-                    0 -> if ("全部" == category) {
-                        browseMode = "hot"
-                        browseParam = ""
-                        searchLanguage = "全部"
-                    } else {
-                        browseMode = "language"
-                        browseParam = category
-                        searchLanguage = category
-                    }
-
-                    1 -> {
-                        browsePage = 0
-                        loadSingerList(category)
-                        return@OnClickListener
-                    }
-
                     2 -> {
                         browseMode = "language"
                         browseParam = category
@@ -8985,19 +8749,9 @@ class MainActivity : AppCompatActivity() {
         browsePage = 0
         when (searchScope) {
             "quick" -> loadQuickSearchPage(query)
-            "singer" -> {
-                val category = currentCategories.getOrNull(currentCategoryIndex) ?: "全部"
-                loadSingerList(category, query)
-            }
-            "playlist" -> loadCategoryPlaylistPage(query)
             "local" -> loadLocalCatalogPage()
             "singer_songs" -> {
                 browseMode = if (query.isEmpty()) "singer_id" else "singer_id_search"
-                browseParam = searchContextId
-                loadBrowsePage()
-            }
-            "playlist_songs" -> {
-                browseMode = if (query.isEmpty()) "playlist_id" else "playlist_id_search"
                 browseParam = searchContextId
                 loadBrowsePage()
             }
@@ -9204,8 +8958,6 @@ class MainActivity : AppCompatActivity() {
         synchronized(browseCountCache) { browseCountCache.clear() }
         busy(false, "曲库加载完成")
         when {
-            browseMode == "singer_list" -> loadSingerList(browseParam)
-            browseMode == "category_list" -> loadCategoryPlaylistPage(activeSearchQuery)
             browseMode == "quick" -> loadQuickSearchPage(activeSearchQuery)
             currentTabIndex == 3 -> loadWordCounts()
             currentTabIndex == 7 -> loadFavorites()
@@ -9497,9 +9249,7 @@ class MainActivity : AppCompatActivity() {
     private fun reloadCurrentBrowsePage() {
         when (browseMode) {
             "favorites", "sang", "ordered", "downloads" -> renderSongList()
-            "singer_list" -> loadSingerList(browseParam, activeSearchQuery)
             "local" -> loadLocalCatalogPage()
-            "category_list" -> loadCategoryPlaylistPage(activeSearchQuery)
             "quick" -> loadQuickSearchPage(activeSearchQuery)
             else -> loadBrowsePage()
         }
@@ -10003,7 +9753,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         when (browseMode) {
-            "playlist_id", "playlist_id_search" -> returnToCategoryPlaylists()
             "settings_section" -> showSettingsPage()
             else -> showHomePage()
         }
@@ -10028,33 +9777,7 @@ class MainActivity : AppCompatActivity() {
         if (targetDepth <= currentDepth) return
 
         val savedMode = browseMode
-        val savedParam = browseParam
-        val savedPage = browsePage
-        val savedQuery = activeSearchQuery
-        val savedCategory = currentCategories.getOrNull(currentCategoryIndex)
         val restorePage: () -> Unit = when (savedMode) {
-            "singer_list" -> ({
-                loadSingers()
-                browsePage = savedPage
-                savedCategory?.let { browseParam = it }
-                activeSearchQuery = savedQuery
-                loadSingerList(savedCategory ?: "全部", savedQuery)
-            })
-            "category_list" -> ({
-                searchScope = "playlist"
-                activeSearchQuery = savedQuery
-                setSearchText(savedQuery)
-                currentTabIndex = 2
-                showSubPageShell("主页 / 分类")
-                setupTabs()
-                currentCategories.clear()
-                currentCategoryIndex = -1
-                updateCategories()
-                browseMode = "category_list"
-                browseParam = savedParam
-                browsePage = savedPage
-                loadCategoryPlaylistPage(savedQuery)
-            })
             "settings" -> ({ showSettingsPage(false) })
             else -> ({ showHomePage() })
         }

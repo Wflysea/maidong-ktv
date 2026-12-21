@@ -689,7 +689,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- ============== 首页: 左侧播放器+快捷卡 / 右侧分类卡 ============== -->
+        <!-- ============== 首页: 播放器 + 底部快捷卡(常唱/收藏/本地) ============== -->
         <LinearLayout
             android:id="@+id/home_layout"
             android:layout_width="match_parent"
@@ -703,8 +703,7 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="0.64"
-                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
                 android:orientation="vertical">
 
                 <FrameLayout
@@ -766,47 +765,13 @@
                         android:gravity="top|start" android:padding="14dp" android:text="收藏" android:textColor="#FFFFFFFF" android:textSize="20sp" />
 
                     <TextView
-                        android:id="@+id/home_card_category"
+                        android:id="@+id/home_card_local"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
-                        android:background="@drawable/home_card_category"
-                        android:gravity="top|start" android:padding="14dp" android:text="分类" android:textColor="#FFFFFFFF" android:textSize="20sp" />
+                        android:background="@drawable/home_card_local"
+                        android:gravity="top|start" android:padding="14dp" android:text="本地" android:textColor="#FFFFFFFF" android:textSize="20sp" />
                 </LinearLayout>
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/home_center_column"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="0.36"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/home_card_song"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:layout_marginBottom="6dp"
-                    android:background="@drawable/home_card_song"
-                    android:gravity="top|start" android:padding="14dp" android:text="歌名" android:textColor="#FFFFFFFF" android:textSize="20sp" />
-
-                <TextView
-                    android:id="@+id/home_card_singer"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:layout_marginBottom="6dp"
-                    android:background="@drawable/home_card_singer"
-                    android:gravity="top|start" android:padding="14dp" android:text="歌星" android:textColor="#FFFFFFFF" android:textSize="20sp" />
-
-                <TextView
-                    android:id="@+id/home_card_local"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/home_card_local"
-                    android:gravity="top|start" android:padding="14dp" android:text="本地" android:textColor="#FFFFFFFF" android:textSize="20sp" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
