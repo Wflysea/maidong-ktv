@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
-import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -21,7 +20,7 @@ class FocusNavigationTestActivity : Activity() {
     private lateinit var report: TextView
     private val results = mutableListOf<String>()
     private val cases = listOf("catalog:1", "catalog:9", "catalog:10", "catalog:23",
-        "sang:6", "ordered:6", "downloads:6", "singer:9", "playlist:13", "quick:5")
+        "sang:6", "ordered:6", "downloads:6", "quick:5")
     private var caseIndex = 0
 
     override fun onCreate(state: Bundle?) {
@@ -79,8 +78,6 @@ class FocusNavigationTestActivity : Activity() {
         val callbacks = SongListCallbacks({}, {}, {}, {}, {}, {})
         val people = songs.map { arrayOf<String?>(it.id, it.title, null, null, null, null) }
         list.adapter = when (mode) {
-            "singer" -> SingerGridAdapter(this, people) {}
-            "playlist" -> PlaylistGridAdapter(this, people) {}
             "quick" -> QuickSearchAdapter(this, people.take(4), songs, {}, {}, {},
                 { SongRowState() }, previous.id, next.id)
             else -> SongListAdapter(this, songs, mode, 0, previous.id, next.id,

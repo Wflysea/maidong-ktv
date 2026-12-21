@@ -6723,7 +6723,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 底栏"猜你想唱" - 加载推荐歌曲  */
+    /** 底栏"猜你想唱" - 从现有歌曲中随机选取十首  */
     private fun showGuessPage() {
         val root = layoutInflater.inflate(R.layout.dialog_song_recommend, null)
         val grid = root.findViewById<GridLayout>(R.id.recommend_song_grid)
@@ -6760,56 +6760,23 @@ class MainActivity : AppCompatActivity() {
         dialog.restoreSourceFocusOnDismiss()
         dialog.show()
 
-        val historySnapshot = sangHistory.toList()
-        val queueSnapshot = orderQueue.orEmpty().toList()
-        val immediateRecommendations = (historySnapshot.asSequence() + queueSnapshot.asSequence() +
-            library.allSongs().asSequence())
-            .distinctBy(::stableId)
-            .take(10)
+        // 从现有歌曲（本地文件 + 网盘歌曲）中随机选取十首
+        val randomRecommendations = library.allSongs()
+            .asSequence()
+            .filter { it.hasLocalFile() || it.isOpenList() }
             .toList()
-        selected.addAll(immediateRecommendations)
-        populateRecommendationGrid(grid, immediateRecommendations, historySnapshot)
-        confirm.text = "一键点歌(${immediateRecommendations.size}首)"
-        confirm.isEnabled = immediateRecommendations.isNotEmpty()
-        confirm.alpha = if (immediateRecommendations.isEmpty()) 0.55f else 1f
-        io.execute {
-            val quickSongs = library.muse.quickSongs(30)
-            val quickRecommendations = (historySnapshot.asSequence() + queueSnapshot.asSequence() +
-                quickSongs.asSequence() + immediateRecommendations.asSequence())
-                .distinctBy(::stableId)
-                .take(10)
-                .toList()
-            main.post {
-                if (!dialog.isShowing) return@post
-                selected.clear()
-                selected.addAll(quickRecommendations)
-                populateRecommendationGrid(grid, quickRecommendations, historySnapshot)
-                confirm.text = "一键点歌(${quickRecommendations.size}首)"
-                confirm.isEnabled = quickRecommendations.isNotEmpty()
-                confirm.alpha = if (quickRecommendations.isEmpty()) 0.55f else 1f
-            }
-            val hotSongs = library.attachLocalPaths(library.muse.hotSongs(0, 30))
-            val recommendations = (historySnapshot.asSequence() + queueSnapshot.asSequence() +
-                hotSongs.asSequence() + immediateRecommendations.asSequence())
-                .distinctBy(::stableId)
-                .take(10)
-                .toList()
-            main.post {
-                if (!dialog.isShowing) return@post
-                selected.clear()
-                selected.addAll(recommendations)
-                populateRecommendationGrid(grid, recommendations, historySnapshot)
-                confirm.text = "一键点歌(${recommendations.size}首)"
-                confirm.isEnabled = recommendations.isNotEmpty()
-                confirm.alpha = if (recommendations.isEmpty()) 0.55f else 1f
-            }
-        }
+            .shuffled()
+            .take(10)
+        selected.addAll(randomRecommendations)
+        populateRecommendationGrid(grid, randomRecommendations)
+        confirm.text = "一键点歌(${randomRecommendations.size}首)"
+        confirm.isEnabled = randomRecommendations.isNotEmpty()
+        confirm.alpha = if (randomRecommendations.isEmpty()) 0.55f else 1f
     }
 
     private fun populateRecommendationGrid(
         grid: GridLayout,
         songs: List<Song>,
-        history: List<Song>,
     ) {
         grid.removeAllViews()
         songs.take(10).forEachIndexed { index, song ->
@@ -6832,15 +6799,10 @@ class MainActivity : AppCompatActivity() {
                         setPadding(0, 0, 0, 0)
                     }, LinearLayout.LayoutParams(-1, dp(22)))
                 }, FrameLayout.LayoutParams(-1, -1))
-                val historyCount = history.count { stableId(it) == stableId(song) }
-                val recommendationLabel = when {
-                    historyCount > 0 -> "您共唱过${historyCount}次"
-                    else -> "热门推荐"
-                }
                 addView(label(
-                    recommendationLabel,
+                    "为你推荐",
                     12,
-                    if (historyCount > 0) Color.rgb(193, 193, 193) else Color.rgb(253, 51, 89),
+                    Color.rgb(253, 51, 89),
                 ).apply {
                     gravity = Gravity.CENTER
                     maxLines = 1
