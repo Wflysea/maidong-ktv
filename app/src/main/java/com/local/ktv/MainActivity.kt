@@ -335,22 +335,6 @@ class MainActivity : AppCompatActivity() {
             showFullScreenPlayer()
         }
     }
-    private var homeBannerIndex = 0
-    private val homeBanners = intArrayOf(
-        R.drawable.home_banner_0,
-        R.drawable.home_banner_1,
-        R.drawable.home_banner_2,
-        R.drawable.home_banner_3,
-        R.drawable.home_banner_4,
-    )
-    private val homeBannerRunnable = object : Runnable {
-        override fun run() {
-            homeBannerIndex = (homeBannerIndex + 1) % homeBanners.size
-            homePosterView?.setBackgroundResource(homeBanners[homeBannerIndex])
-            textPosterPage?.text = "${homeBannerIndex + 1}/${homeBanners.size}"
-            main.postDelayed(this, 5000L)
-        }
-    }
     private var originalVocal = false
     private var vocalChannelMode = "自动"
     private var musicVolume = 70
@@ -624,7 +608,6 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         io.shutdownNow()
         main.removeCallbacks(lyricTicker)
-        main.removeCallbacks(homeBannerRunnable)
         main.removeCallbacks(autoFullscreenRunnable)
         main.removeCallbacks(remoteNetworkMonitor)
         stopRecording(false)
@@ -6165,10 +6148,6 @@ class MainActivity : AppCompatActivity() {
     private var homeCardFavorite: TextView? = null
     private var homeCardCategory: TextView? = null
 
-    /** 新歌榜海报分页  */
-    private var textPosterPage: TextView? = null
-    private var homePosterView: View? = null
-
     /** 当前歌曲顶部提示(用于子页面左列)  */
     private var textCurrentSongTip: TextView? = null
 
@@ -6414,7 +6393,6 @@ class MainActivity : AppCompatActivity() {
         homeCardRegular = findViewById<TextView?>(R.id.home_card_regular)
         homeCardFavorite = findViewById<TextView?>(R.id.home_card_favorite)
         homeCardCategory = findViewById<TextView?>(R.id.home_card_category)
-        textPosterPage = findViewById<TextView?>(R.id.text_poster_page)
 
         // ===== 子页面外壳 =====
         textCurrentSongTip = findViewById<TextView?>(R.id.text_current_song_tip)
@@ -6449,12 +6427,6 @@ class MainActivity : AppCompatActivity() {
         if (homeCardRegular != null) homeCardRegular!!.setOnClickListener(View.OnClickListener { v: View? -> loadSangHistory() })
         if (homeCardFavorite != null) homeCardFavorite!!.setOnClickListener(View.OnClickListener { v: View? -> loadFavorites() })
         if (homeCardCategory != null) homeCardCategory!!.setOnClickListener(View.OnClickListener { v: View? -> loadCategoryPlaylists() })
-        val homePoster = findViewById<View?>(R.id.home_poster_container)
-        homePosterView = homePoster
-        textPosterPage?.text = "1/${homeBanners.size}"
-        main.removeCallbacks(homeBannerRunnable)
-        main.postDelayed(homeBannerRunnable, 5000L)
-        if (homePoster != null) homePoster.setOnClickListener(View.OnClickListener { v: View? -> showSongs("全部") })
         // 原版始终保留同一个视频窗口，仅在首页、子页和全屏间调整边界。
         // 两个 XML View 只用于提供精确的布局锚点，避免页面操作重建解码 Surface。
         homeVideoPlaceholder?.visibility = View.GONE
@@ -6559,8 +6531,7 @@ class MainActivity : AppCompatActivity() {
             homeCardSong, homeCardSinger, homeCardLocal, homeCardRegular,
             homeCardFavorite, homeCardCategory,
         ).forEach(::installPressFeedback)
-        listOfNotNull(homePlayerHost, subPagePlayerHost, homePoster).forEach(TvFocusStyler::preserveBackground)
-        (homePoster as? FrameLayout)?.foreground = getDrawable(R.drawable.bg_player_focus)
+        listOfNotNull(homePlayerHost, subPagePlayerHost).forEach(TvFocusStyler::preserveBackground)
         configureTvFocusNavigation()
         prepareTvFocusableTree(window.decorView)
 
@@ -6628,7 +6599,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 首页 - 仿原版3列布局(视频+4卡片+新歌榜海报)
+     * 首页 - 视频 + 快捷分类卡片 2 列布局
      */
     private fun showHomePage() {
         if (!restoringFocusRoute) focusReturnStack.clear()
@@ -7139,11 +7110,7 @@ class MainActivity : AppCompatActivity() {
                 val historyCount = history.count { stableId(it) == stableId(song) }
                 val recommendationLabel = when {
                     historyCount > 0 -> "您共唱过${historyCount}次"
-                    index == 3 -> "飙升榜TOP1"
-                    index == 5 -> "新歌榜TOP5"
-                    index == 7 -> "抖音榜TOP1"
-                    index >= 8 -> "人气热歌"
-                    else -> "热门TOP${index + 1}"
+                    else -> "热门推荐"
                 }
                 addView(label(
                     recommendationLabel,
@@ -7268,8 +7235,8 @@ class MainActivity : AppCompatActivity() {
         btnTopVocal?.nextFocusDownId = R.id.home_card_song
         btnTopNext?.nextFocusDownId = R.id.home_card_song
         btnTopPause?.nextFocusDownId = R.id.home_card_song
-        btnTopReplay?.nextFocusDownId = R.id.home_poster_container
-        btnTopTone?.nextFocusDownId = R.id.home_poster_container
+        btnTopReplay?.nextFocusDownId = R.id.home_card_song
+        btnTopTone?.nextFocusDownId = R.id.home_card_song
 
         homePlayerHost?.nextFocusUpId = R.id.btn_top_search
         homePlayerHost?.nextFocusDownId = R.id.home_card_regular
@@ -7278,14 +7245,14 @@ class MainActivity : AppCompatActivity() {
         homeCardSong?.nextFocusUpId = R.id.btn_top_pause
         homeCardSong?.nextFocusLeftId = R.id.home_player_container
         homeCardSong?.nextFocusDownId = R.id.home_card_singer
-        homeCardSong?.nextFocusRightId = R.id.home_poster_container
+        homeCardSong?.nextFocusRightId = View.NO_ID
         homeCardSinger?.nextFocusUpId = R.id.home_card_song
         homeCardSinger?.nextFocusDownId = R.id.home_card_local
-        homeCardSinger?.nextFocusRightId = R.id.home_poster_container
+        homeCardSinger?.nextFocusRightId = View.NO_ID
         homeCardLocal?.nextFocusUpId = R.id.home_card_singer
         homeCardLocal?.nextFocusLeftId = R.id.home_card_category
         homeCardLocal?.nextFocusDownId = R.id.btn_bottom_settings
-        homeCardLocal?.nextFocusRightId = R.id.home_poster_container
+        homeCardLocal?.nextFocusRightId = View.NO_ID
         homeCardRegular?.nextFocusUpId = R.id.home_player_container
         homeCardRegular?.nextFocusRightId = R.id.home_card_favorite
         homeCardRegular?.nextFocusDownId = R.id.btn_bottom_guess
@@ -7297,9 +7264,6 @@ class MainActivity : AppCompatActivity() {
         homeCardCategory?.nextFocusLeftId = R.id.home_card_favorite
         homeCardCategory?.nextFocusRightId = R.id.home_card_local
         homeCardCategory?.nextFocusDownId = R.id.btn_bottom_settings
-        homePosterView?.nextFocusUpId = R.id.btn_top_tone
-        homePosterView?.nextFocusLeftId = R.id.home_card_song
-        homePosterView?.nextFocusDownId = R.id.btn_bottom_exit
 
         btnBottomGuess?.nextFocusUpId = R.id.home_card_regular
         btnBottomGuess?.nextFocusRightId = R.id.btn_bottom_mobile_order
@@ -7309,7 +7273,7 @@ class MainActivity : AppCompatActivity() {
         btnBottomSettings?.nextFocusUpId = R.id.home_card_local
         btnBottomSettings?.nextFocusLeftId = R.id.btn_bottom_mobile_order
         btnBottomSettings?.nextFocusRightId = R.id.btn_bottom_exit
-        btnBottomExit?.nextFocusUpId = R.id.home_poster_container
+        btnBottomExit?.nextFocusUpId = R.id.home_card_local
         btnBottomExit?.nextFocusLeftId = R.id.btn_bottom_settings
     }
 

@@ -827,7 +827,6 @@
     <string name="page_network">无线网络</string>
     <string name="page_network_ethernet">有线网络</string>
     <string name="page_playlist">分类</string>
-    <string name="page_rank">排行榜</string>
     <string name="page_recent">常唱</string>
     <string name="page_recommend">猜你想唱</string>
     <string name="page_screen">屏幕调节</string>
@@ -857,7 +856,6 @@
     <string name="page_song_old_song">经典老歌</string>
     <string name="page_song_red">光辉历程</string>
     <string name="page_song_style">曲风</string>
-    <string name="page_song_tiktok">抖音排行榜</string>
     <string name="page_udisk_play">U盘播放</string>
     <string name="page_video_broadcast">大厅转播</string>
     <string name="pay_sing_expire_soon_tip">您的欢唱时间快到了哦！请扫码充值</string>
@@ -1411,11 +1409,6 @@
     <string name="song_recommend_confirm">一键点歌(%1$d首)</string>
     <string name="song_recommend_often_prefix">您共唱过</string>
     <string name="song_recommend_often_unit">次</string>
-    <string name="song_recommend_rank_douyin">抖音榜</string>
-    <string name="song_recommend_rank_hot">热门榜</string>
-    <string name="song_recommend_rank_new">新歌榜</string>
-    <string name="song_recommend_rank_pop">人气热歌</string>
-    <string name="song_recommend_rank_up">飙升榜</string>
     <string name="song_recommend_setting_tip">打开应用主动弹出猜你想唱歌曲</string>
     <string name="song_singer">歌手：</string>
     <string name="song_title">冠名</string>

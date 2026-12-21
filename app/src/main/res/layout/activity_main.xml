@@ -689,7 +689,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- ============== 首页: 左侧播放器+快捷卡 / 中部分类 / 右侧海报 ============== -->
+        <!-- ============== 首页: 左侧播放器+快捷卡 / 右侧分类卡 ============== -->
         <LinearLayout
             android:id="@+id/home_layout"
             android:layout_width="match_parent"
@@ -703,7 +703,7 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="0.55"
+                android:layout_weight="0.64"
                 android:layout_marginEnd="8dp"
                 android:orientation="vertical">
 
@@ -779,9 +779,8 @@
                 android:id="@+id/home_center_column"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="0.20"
-                android:orientation="vertical"
-                android:layout_marginEnd="8dp">
+                android:layout_weight="0.36"
+                android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/home_card_song"
@@ -809,31 +808,6 @@
                     android:background="@drawable/home_card_local"
                     android:gravity="top|start" android:padding="14dp" android:text="本地" android:textColor="#FFFFFFFF" android:textSize="20sp" />
             </LinearLayout>
-
-            <FrameLayout
-                android:id="@+id/home_poster_container"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="0.23"
-                android:background="@drawable/home_banner_0">
-
-                <TextView
-                    android:id="@+id/text_poster_page"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom|end"
-                    android:layout_marginEnd="10dp"
-                    android:layout_marginBottom="10dp"
-                    android:background="#80000000"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:paddingTop="2dp"
-                    android:paddingBottom="2dp"
-                    android:text=""
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="12sp" />
-            </FrameLayout>
         </LinearLayout>
     </FrameLayout>
 
