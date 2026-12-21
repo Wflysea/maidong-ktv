@@ -486,16 +486,6 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <GridLayout
-                    android:id="@+id/rank_category_grid"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="0.50"
-                    android:alignmentMode="alignMargins"
-                    android:columnCount="3"
-                    android:rowCount="3"
-                    android:paddingTop="10dp"
-                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- ===== 右列: 主内容区 ===== -->
@@ -792,15 +782,6 @@
                 android:layout_weight="0.20"
                 android:orientation="vertical"
                 android:layout_marginEnd="8dp">
-
-                <TextView
-                    android:id="@+id/home_card_rank"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:layout_marginBottom="6dp"
-                    android:background="@drawable/home_card_rank"
-                    android:gravity="top|start" android:padding="14dp" android:text="排行榜" android:textColor="#FFFFFFFF" android:textSize="20sp" />
 
                 <TextView
                     android:id="@+id/home_card_song"

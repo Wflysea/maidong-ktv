@@ -106,7 +106,6 @@ class RemoteConnectionTestActivity : Activity() {
             override fun statusJson() = "{}"
             override fun catalogJson() = "{}"
             override fun queueJson() = "{}"
-            override fun rankJson() = "{}"
             override fun filterJson(type: String?, value: String?) = "{}"
             override fun favoritesJson() = "{}"
             override fun search(query: String?) = "{}"

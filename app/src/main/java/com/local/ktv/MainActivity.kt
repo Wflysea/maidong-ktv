@@ -270,9 +270,9 @@ class MainActivity : AppCompatActivity() {
     private var browseTotalPages = 0
     private val favoriteSongs = ArrayList<Song>()
 
-    /** 原版一屏展示量：歌曲 2x5、歌手 4x2、排行榜 1x6。 */
+    /** 原版一屏展示量：歌曲 2x5、歌手 4x2。 */
     private fun browsePageSize(): Int = when (browseMode) {
-        "rank", "ordered", "sang", "downloads" -> 6
+        "ordered", "sang", "downloads" -> 6
         "singer_list" -> 8
         else -> EmptyCatalog.PAGE_SIZE
     }
@@ -761,7 +761,7 @@ class MainActivity : AppCompatActivity() {
         }
         listOf(
             R.id.home_card_regular, R.id.home_card_favorite, R.id.home_card_category,
-            R.id.home_card_rank, R.id.home_card_song, R.id.home_card_singer, R.id.home_card_local,
+            R.id.home_card_song, R.id.home_card_singer, R.id.home_card_local,
         ).forEach { id ->
             findViewById<TextView?>(id)?.apply { textSize = 15f; setPadding(dp(8), dp(8), dp(8), dp(8)) }
         }
@@ -839,7 +839,6 @@ class MainActivity : AppCompatActivity() {
         addNav("🏠 主页", View.OnClickListener { v: View? -> showHome() })
         addNav("🎵 点歌", View.OnClickListener { v: View? -> showSongs("全部") })
         addNav("🎤 歌星", View.OnClickListener { v: View? -> showSingers() })
-        addNav("🏆 排行榜", View.OnClickListener { v: View? -> showRank() })
         addNav("🌐 语种", View.OnClickListener { v: View? -> showLanguages() })
         addNav("🔢 字数", View.OnClickListener { v: View? -> showWordCounts() })
         addNav("⭐ 收藏", View.OnClickListener { v: View? -> showFavorites() })
@@ -939,7 +938,6 @@ class MainActivity : AppCompatActivity() {
             "新歌推荐",
             "网络/本地新增歌曲",
             View.OnClickListener { v: View? -> showSongs("全部") })
-        addTile(grid, "热门排行", "按点播热度排序", View.OnClickListener { v: View? -> showRank() })
         addTile(grid, "歌星点歌", "按歌手查找", View.OnClickListener { v: View? -> showSingers() })
         addTile(
             grid,
@@ -1487,57 +1485,6 @@ class MainActivity : AppCompatActivity() {
             loadBrowsePage()
         } else {
             filterWordCount("全部")
-        }
-    }
-
-    private fun showRank() {
-        setPage("排行")
-        content!!.removeAllViews()
-        val panel = panel()
-        content!!.addView(panel, LinearLayout.LayoutParams(-1, -1))
-        panel.addView(sectionTitle("热门排行"))
-        // 分页控制栏
-        val pageBar = LinearLayout(this)
-        pageBar.setGravity(Gravity.CENTER_VERTICAL)
-        pageBar.addView(
-            button("上一页", View.OnClickListener { v: View? -> prevPage() }),
-            LinearLayout.LayoutParams(dp(110), dp(44))
-        )
-        pageInfo = label("", 14, GOLD)
-        pageInfo!!.setGravity(Gravity.CENTER)
-        pageBar.addView(pageInfo, LinearLayout.LayoutParams(0, dp(44), 1f))
-        pageBar.addView(
-            button("下一页", View.OnClickListener { v: View? -> nextPage() }),
-            LinearLayout.LayoutParams(dp(110), dp(44))
-        )
-        panel.addView(pageBar)
-        songList = listView()
-        songAdapter = tvAdapter()
-        songList!!.setAdapter(songAdapter)
-        songList!!.setOnItemClickListener(OnItemClickListener { p: AdapterView<*>?, v: View?, pos: Int, id: Long ->
-            handleSong(
-                visibleSongs.get(pos)
-            )
-        })
-        songList!!.setOnItemLongClickListener(OnItemLongClickListener { p: AdapterView<*>?, v: View?, pos: Int, id: Long ->
-            showSongActions(visibleSongs.get(pos))
-            true
-        })
-        panel.addView(songList, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (library.muse.isAvailable()) {
-            browseMode = "hot"
-            browseParam = ""
-            browsePage = 0
-            loadBrowsePage()
-        } else {
-            visibleSongs.clear()
-            for (song in library.allSongs()) {
-                if (isVisibleSong(song)) visibleSongs.add(song)
-            }
-            Collections.sort<Song?>(
-                visibleSongs,
-                Comparator { a: Song?, b: Song? -> Integer.compare(b!!.playCount, a!!.playCount) })
-            renderSongs()
         }
     }
 
@@ -3275,35 +3222,6 @@ class MainActivity : AppCompatActivity() {
                     json.put("ok", true)
                     json.put("queue", queue)
                     json.put("history", history)
-                    return json.toString()
-                } catch (e: Exception) {
-                    return errorJson(e)
-                }
-            }
-
-            override fun rankJson(): String {
-                try {
-                    val ranked: MutableList<Song?> = ArrayList<Song?>()
-                    for (song in library.allSongs()) {
-                        if (isVisibleSong(song)) ranked.add(song)
-                    }
-                    Collections.sort<Song?>(
-                        ranked,
-                        Comparator { a: Song?, b: Song? ->
-                            Integer.compare(
-                                b!!.playCount,
-                                a!!.playCount
-                            )
-                        })
-                    val array = JSONArray()
-                    var i = 0
-                    while (i < ranked.size && i < 80) {
-                        array.put(songJson(ranked.get(i)!!))
-                        i++
-                    }
-                    val json = JSONObject()
-                    json.put("ok", true)
-                    json.put("songs", array)
                     return json.toString()
                 } catch (e: Exception) {
                     return errorJson(e)
@@ -6240,7 +6158,6 @@ class MainActivity : AppCompatActivity() {
     private var homePlayerSinger: TextView? = null
 
     /** 首页4个分类卡片  */
-    private var homeCardRank: TextView? = null
     private var homeCardSong: TextView? = null
     private var homeCardSinger: TextView? = null
     private var homeCardLocal: TextView? = null
@@ -6268,7 +6185,6 @@ class MainActivity : AppCompatActivity() {
     /** 子页面二级分类滚动容器(语种筛选)  */
     private var subCategoryScroll: HorizontalScrollView? = null
     private var keyboardArea: View? = null
-    private var rankCategoryGrid: GridLayout? = null
     private var paginationBar: View? = null
     private var fullScreenContainer: FrameLayout? = null
     private var isFullScreen = false
@@ -6327,9 +6243,6 @@ class MainActivity : AppCompatActivity() {
 
     /** 当前分类列表  */
     private val currentCategories: MutableList<String> = ArrayList<String>()
-
-    /** 排行榜显示名对应的数据库 playlist id，索引与 currentCategories 一致。 */
-    private val rankPlaylistIds: MutableList<String> = ArrayList<String>()
 
     /** 当前分类索引  */
     private var currentCategoryIndex = 0
@@ -6495,7 +6408,6 @@ class MainActivity : AppCompatActivity() {
         val homeVideoPlaceholder = findViewById<KtvVideoView?>(R.id.home_video_background)
         homePlayerTitle = findViewById<TextView?>(R.id.home_player_song_title)
         homePlayerSinger = findViewById<TextView?>(R.id.home_player_song_singer)
-        homeCardRank = findViewById<TextView?>(R.id.home_card_rank)
         homeCardSong = findViewById<TextView?>(R.id.home_card_song)
         homeCardSinger = findViewById<TextView?>(R.id.home_card_singer)
         homeCardLocal = findViewById<TextView?>(R.id.home_card_local)
@@ -6512,13 +6424,6 @@ class MainActivity : AppCompatActivity() {
         rightColumn = findViewById<LinearLayout?>(R.id.right_column)
         subCategoryScroll = findViewById<HorizontalScrollView?>(R.id.sub_category_scroll)
         keyboardArea = findViewById<View?>(R.id.keyboard_area)
-        rankCategoryGrid = findViewById<GridLayout>(R.id.rank_category_grid)?.apply {
-            addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
-                    updateRankCategoryGrid()
-                }
-            }
-        }
         paginationBar = findViewById<View?>(R.id.pagination_bar)
         fullScreenContainer = findViewById<FrameLayout?>(R.id.container)
 
@@ -6537,8 +6442,7 @@ class MainActivity : AppCompatActivity() {
         if (btnBottomSettings != null) btnBottomSettings!!.setOnClickListener(View.OnClickListener { v: View? -> showSettingsPage() })
         if (btnBottomExit != null) btnBottomExit!!.setOnClickListener(View.OnClickListener { v: View? -> showExitDialog() })
 
-        // 设置首页4个分类卡片点击事件
-        if (homeCardRank != null) homeCardRank!!.setOnClickListener(View.OnClickListener { v: View? -> loadHotSongs() })
+        // 设置首页分类卡片点击事件
         if (homeCardSong != null) homeCardSong!!.setOnClickListener(View.OnClickListener { v: View? -> showSearchPage() })
         if (homeCardSinger != null) homeCardSinger!!.setOnClickListener(View.OnClickListener { v: View? -> loadSingers() })
         if (homeCardLocal != null) homeCardLocal!!.setOnClickListener(View.OnClickListener { v: View? -> showLocalPage() })
@@ -6550,7 +6454,7 @@ class MainActivity : AppCompatActivity() {
         textPosterPage?.text = "1/${homeBanners.size}"
         main.removeCallbacks(homeBannerRunnable)
         main.postDelayed(homeBannerRunnable, 5000L)
-        if (homePoster != null) homePoster.setOnClickListener(View.OnClickListener { v: View? -> loadHotSongs() })
+        if (homePoster != null) homePoster.setOnClickListener(View.OnClickListener { v: View? -> showSongs("全部") })
         // 原版始终保留同一个视频窗口，仅在首页、子页和全屏间调整边界。
         // 两个 XML View 只用于提供精确的布局锚点，避免页面操作重建解码 Surface。
         homeVideoPlaceholder?.visibility = View.GONE
@@ -6652,7 +6556,7 @@ class MainActivity : AppCompatActivity() {
         listOfNotNull(
             btnTopSearch, btnTopOrder, btnTopVocal, btnTopNext, btnTopPause, btnTopReplay, btnTopTone,
             btnBottomGuess, btnBottomMobileOrder, btnBottomSettings, btnBottomExit, btnBack, btnPrevPage, btnNextPage,
-            homeCardRank, homeCardSong, homeCardSinger, homeCardLocal, homeCardRegular,
+            homeCardSong, homeCardSinger, homeCardLocal, homeCardRegular,
             homeCardFavorite, homeCardCategory,
         ).forEach(::installPressFeedback)
         listOfNotNull(homePlayerHost, subPagePlayerHost, homePoster).forEach(TvFocusStyler::preserveBackground)
@@ -6792,7 +6696,6 @@ class MainActivity : AppCompatActivity() {
             breadcrumbCurrent!!.text = breadcrumb.removePrefix("主页").ifEmpty { " / 首页" }
         }
         if (keyboardArea != null) keyboardArea!!.setVisibility(View.VISIBLE)
-        rankCategoryGrid?.visibility = View.GONE
         if (tabContainer != null) tabContainer!!.setVisibility(View.VISIBLE)
         paginationBar?.visibility = View.VISIBLE
         browsePagination?.visibility = View.VISIBLE
@@ -7278,7 +7181,7 @@ class MainActivity : AppCompatActivity() {
             tabs = arrayOf<String>("已点", "已唱", "下载")
             targets = intArrayOf(4, 5, 6)
         } else if (currentTabIndex == 1 || currentTabIndex == 2 || currentTabIndex == 3 ||
-            currentTabIndex == 7 || currentTabIndex == 8 || currentTabIndex == 9
+            currentTabIndex == 7 || currentTabIndex == 8
         ) {
             tabContainer!!.setVisibility(View.GONE)
             return
@@ -7361,22 +7264,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun configureTvFocusNavigation() {
         btnTopSearch?.nextFocusDownId = R.id.home_player_container
-        btnTopOrder?.nextFocusDownId = R.id.home_card_rank
-        btnTopVocal?.nextFocusDownId = R.id.home_card_rank
-        btnTopNext?.nextFocusDownId = R.id.home_card_rank
-        btnTopPause?.nextFocusDownId = R.id.home_card_rank
+        btnTopOrder?.nextFocusDownId = R.id.home_card_song
+        btnTopVocal?.nextFocusDownId = R.id.home_card_song
+        btnTopNext?.nextFocusDownId = R.id.home_card_song
+        btnTopPause?.nextFocusDownId = R.id.home_card_song
         btnTopReplay?.nextFocusDownId = R.id.home_poster_container
         btnTopTone?.nextFocusDownId = R.id.home_poster_container
 
         homePlayerHost?.nextFocusUpId = R.id.btn_top_search
         homePlayerHost?.nextFocusDownId = R.id.home_card_regular
-        homePlayerHost?.nextFocusRightId = R.id.home_card_rank
+        homePlayerHost?.nextFocusRightId = R.id.home_card_song
 
-        homeCardRank?.nextFocusUpId = R.id.btn_top_pause
-        homeCardRank?.nextFocusLeftId = R.id.home_player_container
-        homeCardRank?.nextFocusDownId = R.id.home_card_song
-        homeCardRank?.nextFocusRightId = R.id.home_poster_container
-        homeCardSong?.nextFocusUpId = R.id.home_card_rank
+        homeCardSong?.nextFocusUpId = R.id.btn_top_pause
+        homeCardSong?.nextFocusLeftId = R.id.home_player_container
         homeCardSong?.nextFocusDownId = R.id.home_card_singer
         homeCardSong?.nextFocusRightId = R.id.home_poster_container
         homeCardSinger?.nextFocusUpId = R.id.home_card_song
@@ -7393,7 +7293,7 @@ class MainActivity : AppCompatActivity() {
         homeCardFavorite?.nextFocusLeftId = R.id.home_card_regular
         homeCardFavorite?.nextFocusRightId = R.id.home_card_category
         homeCardFavorite?.nextFocusDownId = R.id.btn_bottom_guess
-        homeCardCategory?.nextFocusUpId = R.id.home_card_rank
+        homeCardCategory?.nextFocusUpId = R.id.btn_top_pause
         homeCardCategory?.nextFocusLeftId = R.id.home_card_favorite
         homeCardCategory?.nextFocusRightId = R.id.home_card_local
         homeCardCategory?.nextFocusDownId = R.id.btn_bottom_settings
@@ -7624,112 +7524,6 @@ class MainActivity : AppCompatActivity() {
         val input = searchInput ?: return
         (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
             ?.hideSoftInputFromWindow(input.windowToken, 0)
-    }
-
-    /**
-     * 加载热门歌曲列表
-     */
-    private fun loadHotSongs() {
-        searchScope = "none"
-        activeSearchQuery = ""
-        setSearchText("")
-        currentTabIndex = 9
-        showSubPageShell("主页 / 排行榜")
-        setupTabs()
-        if (keyboardArea != null) keyboardArea!!.setVisibility(View.GONE)
-        rankCategoryGrid?.visibility = View.VISIBLE
-        listTitle!!.setText("排行榜")
-        browseMode = "rank"
-        browseParam = ""
-        browsePage = 0
-        currentCategories.clear()
-        rankPlaylistIds.clear()
-        currentCategoryIndex = 0
-        updateCategories()
-        if (!library.muse.isAvailable()) {
-            catalogRefreshPending = true
-            busy(true, "曲库加载中...")
-            return
-        }
-        io.execute {
-            val playlists = library.muse.rankPlaylists()
-            main.post {
-                if (currentTabIndex != 9 || browseMode != "rank") return@post
-                currentCategories.clear()
-                rankPlaylistIds.clear()
-                playlists.forEach { playlist ->
-                    rankPlaylistIds.add(playlist[0].orEmpty())
-                    currentCategories.add(playlist[1].orEmpty())
-                }
-                currentCategoryIndex = playlists.indexOfFirst {
-                    it[2] == "2" || it[1] == "热歌榜"
-                }.takeIf { it >= 0 } ?: 0
-                browseParam = rankPlaylistIds.getOrNull(currentCategoryIndex).orEmpty()
-                listTitle!!.text = currentCategories.getOrNull(currentCategoryIndex) ?: "排行榜"
-                updateRankCategoryGrid()
-                subCategoryScroll?.visibility = View.GONE
-                loadBrowsePage()
-            }
-        }
-    }
-
-    private fun updateRankCategoryGrid() {
-        val grid = rankCategoryGrid ?: return
-        if (grid.visibility != View.VISIBLE || currentTabIndex != 9 || browseMode != "rank") return
-        val categories = currentCategories.take(9)
-        if (categories.isEmpty()) {
-            grid.removeAllViews()
-            return
-        }
-        // 部分 Android 5.1 固件无法按 GridLayout 权重分配尺寸，改用布局完成后的实际宽高。
-        val columns = 3
-        val rows = (categories.size + columns - 1) / columns
-        val margin = dp(3)
-        val cellW = (grid.width - grid.paddingLeft - grid.paddingRight - margin * 2 * columns) / columns
-        val cellH = (grid.height - grid.paddingTop - grid.paddingBottom - margin * 2 * rows) / rows
-        if (cellW <= 0 || cellH <= 0) return
-
-        grid.removeAllViews()
-        categories.forEachIndexed { index, title ->
-            grid.addView(createRankTile(title, index), GridLayout.LayoutParams().apply {
-                rowSpec = GridLayout.spec(index / columns)
-                columnSpec = GridLayout.spec(index % columns)
-                width = cellW
-                height = cellH
-                setMargins(margin, margin, margin, margin)
-            })
-        }
-    }
-
-    private fun createRankTile(title: String, index: Int): TextView {
-        val tile = TextView(this).apply {
-            text = title
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            setBackgroundResource(
-                if (index == currentCategoryIndex) R.drawable.ott_bg_rank_item_selected
-                else R.drawable.ott_bg_rank_item_not_selected
-            )
-            val trophy = getDrawable(R.drawable.ic_default_rank_avatar)?.mutate()
-            trophy?.setBounds(0, 0, dp(42), dp(42))
-            setCompoundDrawables(null, trophy, null, null)
-            compoundDrawablePadding = dp(1)
-            setOnClickListener {
-                if (index == currentCategoryIndex) return@setOnClickListener
-                currentCategoryIndex = index
-                browseMode = "rank"
-                browseParam = rankPlaylistIds.getOrNull(index).orEmpty()
-                browsePage = 0
-                listTitle?.text = title
-                updateRankCategoryGrid()
-                loadBrowsePage()
-            }
-        }
-        installPressFeedback(tile)
-        return tile
     }
 
     private fun loadCategoryPlaylists() {
@@ -9186,12 +8980,6 @@ class MainActivity : AppCompatActivity() {
                         browseParam = category
                     }
 
-                    9 -> {
-                        browseMode = "rank"
-                        browseParam = rankPlaylistIds.getOrNull(index).orEmpty()
-                        listTitle!!.text = category
-                    }
-
                     10 -> {
                         browseMode = "local"
                         browseParam = category
@@ -9283,7 +9071,6 @@ class MainActivity : AppCompatActivity() {
         val requestedLanguage = searchLanguage
         val requestedSearchQuery = activeSearchQuery
         val pageSize = when (requestedMode) {
-            "rank" -> 6
             "singer_list" -> 8
             else -> EmptyCatalog.PAGE_SIZE
         }
@@ -9351,11 +9138,6 @@ class MainActivity : AppCompatActivity() {
                     "guess" -> {
                         songs = key.catalog.hotSongs(offset, key.pageSize)
                         if (total < 0) total = key.catalog.songCount()
-                    }
-
-                    "rank" -> {
-                        songs = key.catalog.rankSongs(key.param, offset, key.pageSize)
-                        if (total < 0) total = key.catalog.rankSongCount(key.param)
                     }
 
                     "language" -> {
@@ -9558,7 +9340,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (list.dividerHeight != 0) list.dividerHeight = 0
         val mode = when (browseMode) {
-            "rank", "ordered", "downloads", "sang" -> browseMode
+            "ordered", "downloads", "sang" -> browseMode
             else -> "catalog"
         }
         val pageOffset = browsePage * browsePageSize()
@@ -10472,7 +10254,7 @@ class MainActivity : AppCompatActivity() {
         right.addView(sectionTitle("歌单歌曲"))
         right.addView(
             label(
-                "选择左侧歌单查看歌曲；在点歌、排行、歌星等页面长按歌曲可加入或移出歌单。",
+                "选择左侧歌单查看歌曲；在点歌、歌星等页面长按歌曲可加入或移出歌单。",
                 20,
                 Color.LTGRAY
             )

@@ -92,9 +92,6 @@ class SongListAdapter(
         fun vertical(key: Int): Boolean {
             val next = index + if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1
             if (next !in songs.indices) {
-                if (mode == "rank" && key == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
-                    return row.rootView.findViewById<View>(previousPageFocusId)?.requestFocus() == true
-                }
                 return false
             }
             val list = row.parent as? android.widget.ListView ?: return false
@@ -199,8 +196,6 @@ class SongListAdapter(
             val row = if (attached != null && updateSingleRow(attached, songs[position], position)) attached
                 else createSingleRow(songs[position], position)
             return row.apply {
-                if (mode == "rank") layoutParams =
-                    android.widget.AbsListView.LayoutParams(-1, pageRowHeight(parent, position, 6))
                 if (position == count - 1) nextFocusDownId = previousPageFocusId
             }
         }
@@ -228,7 +223,6 @@ class SongListAdapter(
     }
 
     private fun createSingleRow(song: Song, index: Int): View = when (mode) {
-        "rank" -> createRankRow(song, index)
         "ordered" -> createOrderedRow(song, index)
         "downloads" -> createDownloadRow(song, index)
         "sang" -> createSangRow(song, index)
@@ -327,21 +321,6 @@ class SongListAdapter(
 
     private fun songSpokenLabel(song: Song): String =
         listOfNotNull(song.title, song.singer).filter { it.isNotBlank() }.joinToString("，")
-
-    private fun createRankRow(song: Song, index: Int): View {
-        val order = pageOffset + index + 1
-        return singleRow(R.drawable.ott_bg_item).apply {
-            val badge = if (order <= 3) icon(
-                intArrayOf(R.drawable.ic_rank_order_1, R.drawable.ic_rank_order_2, R.drawable.ic_rank_order_3)[order - 1], null)
-                else text(order.toString(), 16, Color.WHITE, Gravity.CENTER)
-            addView(badge, LinearLayout.LayoutParams(dp(47), dp(48)))
-            addView(songInfo(song, stacked = false), LinearLayout.LayoutParams(0, dp(48), 1f))
-            val views = addStateSlot(this, song, CatalogBinding(
-                songKey(song), song.title, song.singer, stateFor(song), index, index == count - 1))
-            addView(icon(R.drawable.ott_ic_more, null), LinearLayout.LayoutParams(dp(40), dp(40)))
-            bindSingleRow(this, song, index) { state -> updateCatalogState(this, song, state, views) }
-        }
-    }
 
     private fun singleRow(backgroundId: Int) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -493,7 +472,7 @@ class SongListAdapter(
 
     companion object {
         const val FOCUS_PREFIX = "focus:song:"
-        private val SINGLE_COLUMN_MODES = setOf("rank", "ordered", "downloads", "sang")
+        private val SINGLE_COLUMN_MODES = setOf("ordered", "downloads", "sang")
 
         private fun songKey(song: Song): String =
             (song.id ?: song.dbId ?: song.filename ?: "${song.title}|${song.singer}").toString()

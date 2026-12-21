@@ -103,7 +103,7 @@ interface SongCatalog {
     /** 按歌手名计数 */
     fun countSongsBySingerName(singerName: String): Int
 
-    // ---------------- 歌单 / 榜单 ----------------
+    // ---------------- 歌单 ----------------
 
     /** 歌单列表（分类歌单） */
     fun playlists(offset: Int, limit: Int): MutableList<Array<String?>>
@@ -113,15 +113,6 @@ interface SongCatalog {
 
     /** 分类歌单计数 */
     fun categoryPlaylistCount(keyword: String?): Int
-
-    /** 排行榜歌单 */
-    fun rankPlaylists(): MutableList<Array<String?>>
-
-    /** 榜单歌曲 */
-    fun rankSongs(playlistId: String, offset: Int, limit: Int): MutableList<Song>
-
-    /** 榜单歌曲计数 */
-    fun rankSongCount(playlistId: String): Int
 
     /** 歌单歌曲数 */
     fun playlistSongCount(playlistId: String): Int

@@ -46,9 +46,6 @@ class EmptyCatalog : SongCatalog {
     override fun playlists(offset: Int, limit: Int): MutableList<Array<String?>> = mutableListOf()
     override fun categoryPlaylists(keyword: String?, offset: Int, limit: Int): MutableList<Array<String?>> = mutableListOf()
     override fun categoryPlaylistCount(keyword: String?): Int = 0
-    override fun rankPlaylists(): MutableList<Array<String?>> = mutableListOf()
-    override fun rankSongs(playlistId: String, offset: Int, limit: Int): MutableList<Song> = mutableListOf()
-    override fun rankSongCount(playlistId: String): Int = 0
     override fun playlistSongCount(playlistId: String): Int = 0
     override fun songsInPlaylist(playlistId: String, offset: Int, limit: Int): MutableList<Song> = mutableListOf()
     override fun searchSongsInPlaylist(playlistId: String, keyword: String?, offset: Int, limit: Int): MutableList<Song> = mutableListOf()

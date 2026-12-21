@@ -24,7 +24,6 @@ class LocalRemoteServer(private val context: Context) {
         fun statusJson(): String
         fun catalogJson(): String
         fun queueJson(): String
-        fun rankJson(): String
         fun filterJson(type: String?, value: String?): String
         fun favoritesJson(): String
         fun search(query: String?): String

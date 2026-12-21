@@ -21,7 +21,7 @@ class FocusNavigationTestActivity : Activity() {
     private lateinit var report: TextView
     private val results = mutableListOf<String>()
     private val cases = listOf("catalog:1", "catalog:9", "catalog:10", "catalog:23",
-        "rank:6", "sang:6", "ordered:6", "downloads:6", "singer:9", "playlist:13", "quick:5")
+        "sang:6", "ordered:6", "downloads:6", "singer:9", "playlist:13", "quick:5")
     private var caseIndex = 0
 
     override fun onCreate(state: Bundle?) {
