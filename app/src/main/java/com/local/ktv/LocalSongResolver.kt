@@ -20,7 +20,7 @@ internal object LocalSongResolver {
             Entry(file.absolutePath, file.name, metadata, number)
         }, byFilenames, byNumbers)
 
-    /** 本地、U盘、网盘都优先匹配实际文件名，再匹配源编号；保持数字编号中的前导零。 */
+    /** 本地与网盘歌曲都优先匹配实际文件名，再匹配源编号；保持数字编号中的前导零。 */
     fun resolveEntries(entries: List<Entry>, byFilenames: (List<String>) -> List<Song>,
                        byNumbers: (List<String>) -> List<Song>): List<Song> {
         val unique = entries.distinctBy { it.path }

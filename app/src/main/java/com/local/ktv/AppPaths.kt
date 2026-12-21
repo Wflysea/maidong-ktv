@@ -11,7 +11,7 @@ object AppPaths {
 
         // 旧电视可能把主存储挂在 sdcard0。只回退到已挂载的主存储路径。
         val mounts = runCatching { File("/proc/self/mountinfo").readText() }
-            .getOrNull()?.let(UsbMountDiscovery::candidates).orEmpty()
+            .getOrNull()?.let(MountInfoParser::candidates).orEmpty()
         listOf("/storage/sdcard0", "/mnt/sdcard")
             .asSequence()
             .filter { it in mounts }

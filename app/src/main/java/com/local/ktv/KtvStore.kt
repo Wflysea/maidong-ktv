@@ -29,10 +29,7 @@ class KtvStore {
     @JvmField var playWhileDownloading = false
     @JvmField var clearDownloadsOnBoot = false
     @JvmField var autoFullscreenSeconds = 0
-    @JvmField var showUsbSongs = true
-    @JvmField var downloadToUsb = false
     @JvmField var downloadToOpenList = false
-    @JvmField var usbTreeUri = ""
     @JvmField var autoDeleteSongs = true
     @JvmField var reserveStorageGb = 1.0
     @JvmField var floatingButtonEnabled = true
@@ -79,10 +76,7 @@ class KtvStore {
             playWhileDownloading = root.optBoolean("playWhileDownloading", false)
             clearDownloadsOnBoot = root.optBoolean("clearDownloadsOnBoot", false)
             autoFullscreenSeconds = root.optInt("autoFullscreenSeconds", 0)
-            showUsbSongs = root.optBoolean("showUsbSongs", true)
-            downloadToUsb = root.optBoolean("downloadToUsb", false)
             downloadToOpenList = root.optBoolean("downloadToOpenList", false)
-            usbTreeUri = root.optString("usbTreeUri", "")
             autoDeleteSongs = root.optBoolean("autoDeleteSongs", true)
             reserveStorageGb = root.optDouble("reserveStorageGb", 1.0).let { if (it.isFinite()) it.coerceIn(0.0, 64.0) else 1.0 }
             floatingButtonEnabled = root.optBoolean("floatingButtonEnabled", true)
@@ -145,10 +139,7 @@ class KtvStore {
                 put("playWhileDownloading", playWhileDownloading)
                 put("clearDownloadsOnBoot", clearDownloadsOnBoot)
                 put("autoFullscreenSeconds", autoFullscreenSeconds)
-                put("showUsbSongs", showUsbSongs)
-                put("downloadToUsb", downloadToUsb)
                 put("downloadToOpenList", downloadToOpenList)
-                put("usbTreeUri", usbTreeUri)
                 put("autoDeleteSongs", autoDeleteSongs)
                 put("reserveStorageGb", reserveStorageGb)
                 put("floatingButtonEnabled", floatingButtonEnabled)

@@ -348,26 +348,6 @@ class MainActivity : AppCompatActivity() {
     private var playWhileDownloading = false
     private var clearDownloadsOnBoot = false
     private var autoFullscreenSeconds = 0
-    private var showUsbSongs = true
-    private var storageReceiverRegistered = false
-    private val storageRefreshRunnable = Runnable {
-        if (!isFinishing && !isDestroyed && SongStorage.includeUsb) {
-            refreshLibrary {
-                when (browseMode) {
-                    "local" -> loadLocalCatalogPage()
-                    "search" -> loadBrowsePage()
-                    "quick" -> loadQuickSearchPage(activeSearchQuery)
-                    "settings_section" -> if (browseParam == "1") showSettingsSection(1, false)
-                }
-            }
-        }
-    }
-    private val storageReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context?, intent: Intent?) {
-            main.removeCallbacks(storageRefreshRunnable)
-            main.postDelayed(storageRefreshRunnable, 700L)
-        }
-    }
     private var autoDeleteSongs = true
     private val cacheCleanupLock = Any()
     @Volatile private var protectedCacheNames: Set<String> = emptySet()
@@ -578,30 +558,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (!storageReceiverRegistered) {
-            val filter = android.content.IntentFilter().apply {
-                addAction(Intent.ACTION_MEDIA_MOUNTED)
-                addAction(Intent.ACTION_MEDIA_UNMOUNTED)
-                addAction(Intent.ACTION_MEDIA_EJECT)
-                addAction(Intent.ACTION_MEDIA_REMOVED)
-                addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
-                addDataScheme("file")
-            }
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(storageReceiver, filter, RECEIVER_NOT_EXPORTED)
-            else registerReceiver(storageReceiver, filter)
-            storageReceiverRegistered = true
-        }
-    }
-
-
     override fun onDestroy() {
-        if (storageReceiverRegistered) {
-            runCatching { unregisterReceiver(storageReceiver) }
-            storageReceiverRegistered = false
-        }
-        main.removeCallbacks(storageRefreshRunnable)
         main.removeCallbacks(downloadStatusTicker)
         openListBrowser.close()
         super.onDestroy()
@@ -827,7 +784,6 @@ class MainActivity : AppCompatActivity() {
         addNav("📝 已点", View.OnClickListener { v: View? -> showQueue() })
         addNav("🎵 已唱", View.OnClickListener { v: View? -> showSang() })
         addNav("⬇️ 下载", View.OnClickListener { v: View? -> showDownloads() })
-        addNav("💾 U盘", View.OnClickListener { v: View? -> showUdisk() })
         addNav("🎬 影片", View.OnClickListener { v: View? -> showLocalMovies() })
         addNav("🎉 派对", View.OnClickListener { v: View? -> showDisco() })
         addNav("📡 网络", View.OnClickListener { v: View? -> showNetworkDialog() })
@@ -945,7 +901,6 @@ class MainActivity : AppCompatActivity() {
             "我的歌单",
             "本地自建歌单",
             View.OnClickListener { v: View? -> showPlaylists() })
-        addTile(grid, "U盘导入", "扫描导入目录", View.OnClickListener { v: View? -> showUdisk() })
         addTile(
             grid,
             "下载管理",
@@ -1579,35 +1534,6 @@ class MainActivity : AppCompatActivity() {
             }
         })
         right.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
-    }
-
-    private fun showUdisk() {
-        setPage("U盘")
-        content!!.removeAllViews()
-        val panel = panel()
-        content!!.addView(panel, LinearLayout.LayoutParams(-1, -1))
-        panel.addView(sectionTitle("本地导入"))
-        panel.addView(
-            label(
-                "请把歌曲放入 /sdcard/MaidongKTV/import、/sdcard/MaidongKTV/songs、U盘/KTV 或 U盘/songs，支持 mp4/mkv/avi/mp3/flac/wav。",
-                20,
-                Color.LTGRAY
-            )
-        )
-        panel.addView(button("扫描导入目录", View.OnClickListener { v: View? ->
-            refreshLibrary(
-                Runnable { showSongs("本地") })
-        }), LinearLayout.LayoutParams(dp(180), dp(58)))
-        songList = listView()
-        songAdapter = tvAdapter()
-        songList!!.setAdapter(songAdapter)
-        songList!!.setOnItemClickListener(OnItemClickListener { p: AdapterView<*>?, v: View?, pos: Int, id: Long ->
-            handleSong(
-                visibleSongs.get(pos)
-            )
-        })
-        panel.addView(songList, LinearLayout.LayoutParams(-1, 0, 1f))
-        filterSongs("本地", "")
     }
 
     fun showSettings() {
@@ -2855,7 +2781,6 @@ class MainActivity : AppCompatActivity() {
             "字数点歌",
             "歌星分类",
             "下载管理",
-            "U盘加歌",
             "用户影片",
             "灯光迪斯科",
             "手机点歌",
@@ -2880,7 +2805,7 @@ class MainActivity : AppCompatActivity() {
         val adapter = tvAdapter()
         val apks = localApks()
         for (apk in apks) adapter.add(apk.getName() + "    " + formatSize(apk.length()))
-        if (adapter.isEmpty()) adapter.add("暂无 APK，请放入 /sdcard/MaidongKTV/apps 或 U盘/apps")
+        if (adapter.isEmpty()) adapter.add("暂无 APK，请放入 /sdcard/MaidongKTV/apps")
         list.setAdapter(adapter)
         list.setOnItemClickListener(OnItemClickListener { p: AdapterView<*>?, v: View?, pos: Int, id: Long ->
             if (pos >= 0 && pos < apks.size) installApk(apks.get(pos))
@@ -3807,7 +3732,7 @@ class MainActivity : AppCompatActivity() {
         content!!.addView(left, LinearLayout.LayoutParams(dp(300), -1))
         left.addView(sectionTitle("影片操作"))
         left.addView(button("扫描影片目录", View.OnClickListener { v: View? -> showLocalMovies() }))
-        left.addView(label("目录：/sdcard/MaidongKTV/movies 或 U盘/movies", 18, Color.LTGRAY))
+        left.addView(label("目录：/sdcard/MaidongKTV/movies", 18, Color.LTGRAY))
 
         val right = panel()
         content!!.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
@@ -3858,7 +3783,6 @@ class MainActivity : AppCompatActivity() {
         else if ("字数点歌" == tool) showWordCounts()
         else if ("歌星分类" == tool) showSingers()
         else if ("下载管理" == tool) showDownloads()
-        else if ("U盘加歌" == tool) chooseUsbFolder(false)
         else if ("用户影片" == tool) showLocalMovies()
         else if ("灯光迪斯科" == tool) showDisco()
         else if ("手机点歌" == tool) showMobileRemoteDialog()
@@ -4567,7 +4491,7 @@ class MainActivity : AppCompatActivity() {
             if (!SongStorage.valid(media)) {
                 playbackPreparing = false
                 if (!song.remote || song.sourceSongNumber.isNullOrBlank()) {
-                    toast("本地歌曲不可读，请检查文件、U盘连接及目录授权")
+                    toast("本地歌曲不可读，请检查文件是否存在")
                     return
                 }
                 song.path = null
@@ -5809,7 +5733,6 @@ class MainActivity : AppCompatActivity() {
                     synchronized(browseCountCache) { browseCountCache.clear() }
                     busy(false, "曲库已更新：本地 $locals 首，总计 ${library.allSongs().size} 首")
                     after?.run()
-                    SongStorage.usbScanError?.let(::toast)
                     library.openListScanError?.let(::toast)
                 }.onFailure {
                     busy(false, "曲库扫描失败")
@@ -7802,22 +7725,19 @@ class MainActivity : AppCompatActivity() {
             )
             1 -> listOf(
                 SettingsEntry(R.drawable.ott_ic_data_setting,
-                    if (store.downloadToOpenList) "网盘加歌" else "U盘加歌",
-                    if (store.downloadToOpenList) "扫描网盘歌曲目录并加入曲库检索" else "扫描 maidongktv 歌曲保存目录",
+                    "网盘加歌", "扫描网盘歌曲目录并加入曲库检索",
                     "立即加歌") {
-                    if (store.downloadToOpenList) {
-                        if (openListBrowser.config().server.isBlank()) openListBrowser.show()
-                        else refreshLibraryImpl(Runnable {
-                            synchronized(browsePageCache) { browsePageCache.clear() }
-                            synchronized(browseCountCache) { browseCountCache.clear() }
-                            showSettingsSection(1, false)
-                            if (library.openListScanError == null) toast("网盘歌曲已加入曲库，可直接检索")
-                        }, true)
-                    } else chooseUsbFolder(false)
+                    if (openListBrowser.config().server.isBlank()) openListBrowser.show()
+                    else refreshLibraryImpl(Runnable {
+                        synchronized(browsePageCache) { browsePageCache.clear() }
+                        synchronized(browseCountCache) { browseCountCache.clear() }
+                        showSettingsSection(1, false)
+                        if (library.openListScanError == null) toast("网盘歌曲已加入曲库，可直接检索")
+                    }, true)
                 },
                 SettingsEntry(R.drawable.ott_ic_data_setting, "网盘设置", "配置 OpenList 服务和歌曲保存目录", "设置") { openListBrowser.show() },
                 SettingsEntry(R.drawable.ott_ic_setting_storage_space, "歌曲保存位置",
-                    when { store.downloadToOpenList -> "OpenList 网盘"; store.downloadToUsb -> "U盘存储"; else -> "本地存储" },
+                    if (store.downloadToOpenList) "OpenList 网盘" else "本地存储",
                     "选择") { showDownloadLocationDialog() },
                 SettingsEntry(R.drawable.ott_ic_setting_storage_space, "预留存储空间", "当前 ${String.format(Locale.ROOT, "%.1f", reserveStorageGb)} GB") { showReserveStorageDialog() },
                 SettingsEntry(R.drawable.ott_ic_data_reset, "自动删歌", "当剩余存储空间低于预留空间时，自动删除最久未使用的歌曲", action = {
@@ -7825,7 +7745,7 @@ class MainActivity : AppCompatActivity() {
                     saveState()
                     if (autoDeleteSongs) enforceStorageReserve(showResult = true)
                 }, checked = autoDeleteSongs),
-                SettingsEntry(R.drawable.ott_ic_data_upgrade, "重置曲库", "清除本机缓存和已下载歌曲，保留U盘", "重置") { confirmResetDatabase() },
+                SettingsEntry(R.drawable.ott_ic_data_upgrade, "重置曲库", "清除本机缓存和已下载歌曲，保留导入歌曲", "重置") { confirmResetDatabase() },
                 SettingsEntry(R.drawable.ott_ic_setting_storage_space, "硬盘读写权限") { toast(storageStatusText()) },
             )
             2 -> listOf(
@@ -7889,73 +7809,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun networkStatusText(): String = if (isNetworkConnected()) "已连接" else "未连接"
 
-    private fun chooseUsbFolder(saveDownloads: Boolean, rootPath: String? = null) {
-        val previousPaths = library.allSongs().mapNotNull { it.path }.toSet()
-        busy(true, "正在检测U盘 / 内存卡...")
-        io.execute {
-            val roots = runCatching { SongStorage.usbRoots() }
-            main.post {
-                roots.onSuccess { available ->
-                    if (saveDownloads && rootPath == null && available.size > 1) {
-                        busy(false, "")
-                        AlertDialog.Builder(this).setTitle("选择U盘 / 内存卡")
-                            .setItems(available.map { "外置存储 ${it.name}" }.toTypedArray()) { _, which ->
-                                chooseUsbFolder(true, available[which].absolutePath)
-                            }.setNegativeButton("取消", null).showForTv()
-                    } else {
-                        io.execute {
-                            val result = runCatching {
-                                SongStorage.detectUsbRoot(writable = saveDownloads, preferredRoot = rootPath)
-                            }
-                            main.post {
-                                busy(false, "")
-                                result.onSuccess { root ->
-                                    store.usbTreeUri = root
-                                    if (saveDownloads) { store.downloadToUsb = true; store.downloadToOpenList = false }
-                                    showUsbSongs = true
-                                    saveState()
-                                    refreshLibrary {
-                                        if (saveDownloads) {
-                                            showSettingsSection(1, false)
-                                            toast("新下载将保存到外置存储 ${UsbMountDiscovery.SONG_DIRECTORY}")
-                                        } else {
-                                            showLocalPage()
-                                            if (SongStorage.usbScanError == null) {
-                                                val folders = available.map {
-                                                    File(it, UsbMountDiscovery.SONG_DIRECTORY).absolutePath + File.separator
-                                                }
-                                                val paths = library.allSongs().mapNotNull { it.path }
-                                                    .filter { path -> folders.any(path::startsWith) }.distinct()
-                                                val added = paths.count { it !in previousPaths }
-                                                toast("外置存储扫描完成：找到 ${paths.size} 首，新增 $added 首")
-                                            }
-                                        }
-                                    }
-                                }.onFailure { toast(it.message ?: "U盘不可用，请检查连接和读取权限") }
-                            }
-                        }
-                    }
-                }.onFailure {
-                    busy(false, "")
-                    toast(it.message ?: "无法读取U盘")
-                }
-            }
-        }
-    }
-
     private fun showDownloadLocationDialog() {
         AlertDialog.Builder(this).setTitle("歌曲保存位置")
-            .setItems(arrayOf("本地存储", "U盘存储", "OpenList 网盘")) { _, which ->
+            .setItems(arrayOf("本地存储", "OpenList 网盘")) { _, which ->
                 when (which) {
                     0 -> {
-                        store.downloadToUsb = false; store.downloadToOpenList = false
+                        store.downloadToOpenList = false
                         saveState(); showSettingsSection(1, false)
                     }
-                    1 -> chooseUsbFolder(true)
-                    2 -> {
+                    1 -> {
                         if (openListBrowser.config().server.isBlank()) openListBrowser.show()
                         else {
-                            store.downloadToOpenList = true; store.downloadToUsb = false
+                            store.downloadToOpenList = true
                             saveState(); showSettingsSection(1, false)
                         }
                     }
@@ -7965,31 +7830,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSaveSongDialog(song: Song) {
         AlertDialog.Builder(this).setTitle("保存歌曲到")
-            .setItems(arrayOf("本地存储", "U盘存储", "OpenList 网盘")) { _, which ->
-                if (which == 2 && openListBrowser.config().server.isBlank()) {
+            .setItems(arrayOf("本地存储", "OpenList 网盘")) { _, which ->
+                if (which == 1 && openListBrowser.config().server.isBlank()) {
                     toast("请先设置 OpenList"); openListBrowser.show(); return@setItems
                 }
-                if (which == 1) {
-                    val roots = SongStorage.usbRoots()
-                    if (roots.isEmpty()) {
-                        toast("未检测到U盘，请先使用U盘加歌"); return@setItems
-                    }
-                    val preferred = Uri.parse(store.usbTreeUri).path
-                    val selected = roots.firstOrNull { it.absolutePath == preferred } ?: roots.first()
-                    store.usbTreeUri = Uri.fromFile(selected).toString()
-                }
-                store.downloadToUsb = which == 1
-                store.downloadToOpenList = which == 2
+                store.downloadToOpenList = which == 1
                 saveState()
                 downloadSong(song)
             }.setNegativeButton("取消", null).showForTv()
     }
 
     private fun storageStatusText(): String = runCatching {
-        val destination = SongStorage.choice()
-        val space = SongStorage.capacity(destination)
-        val label = if (destination.usb) "U盘" else "本地"
-        "$label 可用 ${formatSize(space.available)} / 总计 ${formatSize(space.total)}"
+        val space = SongStorage.capacity()
+        "本地可用 ${formatSize(space.available)} / 总计 ${formatSize(space.total)}"
     }.getOrElse { it.message ?: "保存位置不可用" }
 
     private fun downloadedSongDirectory(): File = AppPaths.cloudSongsDir
@@ -8107,7 +7960,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmResetDatabase() {
         AlertDialog.Builder(this)
             .setTitle("重置曲库")
-            .setMessage("将停止播放和下载，清除本机歌曲缓存、已下载歌曲及点播记录。收藏、自建歌单、导入文件和U盘内容保留，是否继续？")
+            .setMessage("将停止播放和下载，清除本机歌曲缓存、已下载歌曲及点播记录。收藏、自建歌单和导入歌曲保留，是否继续？")
             .setNegativeButton("取消", null)
             .setPositiveButton("确认") { _, _ -> resetLocalLibrary() }
             .create().showForTv()
@@ -8153,12 +8006,11 @@ class MainActivity : AppCompatActivity() {
                     synchronized(browsePageCache) { browsePageCache.clear() }
                     synchronized(browseCountCache) { browseCountCache.clear() }
                     visibleSongs.clear()
-                    store.downloadToUsb = false
                     saveState()
                     hideDownloadProgress()
                     updateBottomBar(null, false)
                     refreshLibrary { showHomePage(); toast("本机缓存已清除") }
-                    Log.i(TAG, "Local library reset completed; USB files preserved")
+                    Log.i(TAG, "Local library reset completed; imported songs preserved")
                 }.onFailure {
                     runCatching { library.muse.open() }
                     toast("重置未完成：" + (it.message ?: "本机缓存不可写"))
@@ -9214,7 +9066,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 song.path = originalPath
-                main.post { toast("文件删除失败，请检查存储权限和U盘连接") }
+                main.post { toast("文件删除失败，请检查存储权限") }
             }
         }
     }
@@ -9444,9 +9296,8 @@ class MainActivity : AppCompatActivity() {
         store.playWhileDownloading = playWhileDownloading
         store.clearDownloadsOnBoot = clearDownloadsOnBoot
         store.autoFullscreenSeconds = autoFullscreenSeconds
-        store.showUsbSongs = showUsbSongs
         store.autoDeleteSongs = autoDeleteSongs
-        SongStorage.configure(store.downloadToUsb, store.usbTreeUri, reserveStorageGb, showUsbSongs, autoDeleteSongs)
+        SongStorage.configure(reserveStorageGb, autoDeleteSongs)
         reserveStorageGb = SongStorage.choice().reserveBytes.toDouble() / 1_073_741_824.0
         store.reserveStorageGb = reserveStorageGb
         store.floatingButtonEnabled = floatingButtonEnabled
@@ -9512,10 +9363,9 @@ class MainActivity : AppCompatActivity() {
         playWhileDownloading = store.playWhileDownloading
         clearDownloadsOnBoot = store.clearDownloadsOnBoot
         autoFullscreenSeconds = store.autoFullscreenSeconds
-        showUsbSongs = store.showUsbSongs
         autoDeleteSongs = store.autoDeleteSongs
         reserveStorageGb = store.reserveStorageGb
-        SongStorage.configure(store.downloadToUsb, store.usbTreeUri, reserveStorageGb, showUsbSongs, autoDeleteSongs)
+        SongStorage.configure(reserveStorageGb, autoDeleteSongs)
         reserveStorageGb = SongStorage.choice().reserveBytes.toDouble() / 1_073_741_824.0
         store.reserveStorageGb = reserveStorageGb
         floatingButtonEnabled = store.floatingButtonEnabled

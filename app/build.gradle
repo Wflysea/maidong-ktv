@@ -29,8 +29,8 @@ android {
             }
         }
         targetSdk 25
-        versionCode 44
-        versionName "3.2.7"
+        versionCode 45
+        versionName "3.2.8"
 
     }
 

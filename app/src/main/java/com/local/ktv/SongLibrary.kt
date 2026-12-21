@@ -58,16 +58,6 @@ class SongLibrary {
         scanDir(rootDir, files)
         scanDir(importDir, files)
         scanDir(AppPaths.cloudSongsDir, files)
-        SongStorage.usbScanError = null
-        if (SongStorage.includeUsb) {
-            runCatching {
-                val usbFiles = SongStorage.usbMedia().mapNotNull { (it as? SongStorage.FileMedia)?.file }
-                files += usbFiles
-            }.onFailure {
-                SongStorage.usbScanError = it.message ?: "U盘歌曲扫描失败"
-                android.util.Log.w("SongLibrary", "U盘歌曲扫描失败", it)
-            }
-        }
         localSongs += LocalSongResolver.resolve(files, muse::songsByFilenames, muse::songsByNumbers)
         localSongs.filter { it.sourceSongNumber.isNullOrBlank() }.forEach { song ->
             val text = "${song.title.orEmpty()} ${song.singer.orEmpty()}"

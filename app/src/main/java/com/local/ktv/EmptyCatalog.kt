@@ -5,7 +5,7 @@ import java.io.File
 /**
  * 空曲库实现：应用不再内置或在线同步任何中心曲库。
  *
- * 本地歌曲（songs/import/U盘）与网盘歌曲（OpenList）由 SongLibrary 自行管理，
+ * 本地歌曲（songs/import）与网盘歌曲（OpenList）由 SongLibrary 自行管理，
  * 本实现仅作为 SongCatalog 契约的空实现，保证搜索/浏览框架在无中心曲库时安全返回空结果。
  */
 class EmptyCatalog : SongCatalog {

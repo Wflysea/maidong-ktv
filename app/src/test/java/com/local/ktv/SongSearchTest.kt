@@ -5,20 +5,20 @@ import org.junit.Test
 
 class SongSearchTest {
     @Test fun singerFirstFilenameKeepsLongSingerAndShortTitle() {
-        val song = Song.local("/usb/maidongktv/让歌手名字很长的组合-爱.MKV", "让歌手名字很长的组合-爱.MKV")
+        val song = Song.local("/local/maidongktv/让歌手名字很长的组合-爱.MKV", "让歌手名字很长的组合-爱.MKV")
         assertEquals("让歌手名字很长的组合", song.singer)
         assertEquals("爱", song.title)
         assertEquals("让歌手名字很长的组合-爱.MKV", song.filename)
     }
 
     @Test fun titleKeepsLaterHyphensAndFilenamePrefixIsRemoved() {
-        val song = Song.local("/usb/song.MKV", "001. 周杰伦 - 稻香-现场版.MKV")
+        val song = Song.local("/local/song.MKV", "001. 周杰伦 - 稻香-现场版.MKV")
         assertEquals("周杰伦", song.singer)
         assertEquals("稻香-现场版", song.title)
     }
 
     @Test fun importedSongMatchesNameSingerInitialsFullPinyinAndUppercaseExtension() {
-        val song = Song.local("/usb/周杰伦-稻香.MKV", "周杰伦-稻香.MKV").apply {
+        val song = Song.local("/local/周杰伦-稻香.MKV", "周杰伦-稻香.MKV").apply {
             pinyin = "DX ZJL"
             pinyinFull = "DAOXIANG ZHOUJIELUN"
             language = "国语"

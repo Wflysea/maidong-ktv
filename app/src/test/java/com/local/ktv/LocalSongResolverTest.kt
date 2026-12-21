@@ -28,9 +28,9 @@ class LocalSongResolverTest {
         assertEquals("210016744", old.title)
     }
 
-    @Test fun numberedAndManualSongsResolveTogetherForUsbAndCloud() {
+    @Test fun numberedAndManualSongsResolveTogetherForLocalAndCloud() {
         val source = catalogSong("00522920", "other.mkv")
-        for (root in listOf("/storage/CARD/maidongktv/video/cloud-song", "/KTV/子目录")) {
+        for (root in listOf("/sdcard/MaidongKTV/video/cloud-song", "/KTV/子目录")) {
             val resolved = LocalSongResolver.resolveEntries(listOf(
                 LocalSongResolver.Entry("$root/00522920.MKV", "00522920.MKV"),
                 LocalSongResolver.Entry("$root/陈奕迅-十年-现场版.mp4", "陈奕迅-十年-现场版.mp4")
@@ -71,11 +71,10 @@ class LocalSongResolverTest {
     }
 
     @Test fun appNumberedDownloadIsSearchableWithoutRenaming() {
-        val root = temporary.newFolder("usb")
-        val folder = UsbMountDiscovery.songDirectory(root).apply { mkdirs() }
+        val folder = temporary.newFolder("cloud-song")
         val file = File(folder, "00522920.MKV").apply { writeText("media") }
         val catalog = catalogSong("00522920", "供应商文件名.mkv")
-        val songs = LocalSongResolver.resolve(UsbMountDiscovery.songs(root), { emptyList() }, { numbers ->
+        val songs = LocalSongResolver.resolve(listOf(file), { emptyList() }, { numbers ->
             assertEquals(listOf("00522920"), numbers)
             listOf(catalog)
         })

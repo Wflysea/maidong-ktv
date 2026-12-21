@@ -22,8 +22,6 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <!-- 麦克风:用于录音评分功能,非必需(无麦克风设备也可播放) -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <!-- USB Host:用于读取 U 盘歌曲文件,非必需 -->
-    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- ===== 屏幕适配声明 ===== -->
     <!-- 支持 TV 大屏与常规手机屏,不限制密度 -->

@@ -54,7 +54,7 @@ object SongOkDownloadManager {
     private val io = Executors.newFixedThreadPool(3)
     @Volatile private var resetting = false
 
-    /** Cancel and drain writers before clearing local files; never delete USB files here. */
+    /** Cancel and drain writers before clearing local cache files. */
     fun resetLocalCache(clear: () -> Unit) {
         val active = synchronized(this) {
             check(!resetting) { "曲库正在重置" }
@@ -86,13 +86,8 @@ object SongOkDownloadManager {
             ?: "${song.sourceSongNumber ?: key(song).replace(Regex("[^A-Za-z0-9_-]"), "_")}.mkv"
         return File(AppPaths.cloudSongsDir, name)
     }
-    private fun cacheDirectories(requireUsb: Boolean = false): List<SongStorage.Directory> {
-        val choices = listOf(SongStorage.Choice(), SongStorage.choice().copy(usb = true))
-        return choices.mapNotNull { choice ->
-            if (requireUsb && choice.usb && choice.tree.isNotBlank()) SongStorage.directory(choice)
-            else runCatching { SongStorage.directory(choice) }.getOrNull()
-        }
-    }
+    private fun cacheDirectories(): List<SongStorage.Directory> =
+        listOfNotNull(runCatching { SongStorage.directory() }.getOrNull())
     @JvmStatic fun isDownloaded(song: Song): Boolean {
         if (song.hasLocalFile()) return true
         val name = getLocalFile(song).name
@@ -120,12 +115,12 @@ object SongOkDownloadManager {
         val destination = jobs[key(song)]?.destination
         cancelDownload(song)
         return runCatching { synchronized(locks.getOrPut(key(song)) { Any() }) {
-            val directories = cacheDirectories(requireUsb = true).toMutableList()
+            val directories = cacheDirectories().toMutableList()
             destination?.let { choice ->
                 runCatching { SongStorage.directory(choice) }.getOrNull()?.let(directories::add)
             }
             val name = getLocalFile(song).name
-            val deleted = directories.distinctBy { it.file?.absolutePath ?: it.document.toString() }
+            val deleted = directories.distinctBy { it.file?.absolutePath }
                 .flatMap { directory ->
                     listOf("", ".download", ".resume.json", ".complete.json").map { suffix ->
                         runCatching { directory.child(name + suffix).delete() }.getOrDefault(false)
@@ -163,25 +158,13 @@ object SongOkDownloadManager {
                             check(exists() || mkdirs()) { "无法创建上传暂存目录" }
                         }
                     }
-                    try {
-                        if (cloud != null && song.openListServer == cloud.server &&
-                            song.openListPath?.let { OpenListPaths.parent(it, cloud.root) == cloud.root } == true) {
-                            job.callbacks.forEach { it.onDownloadComplete(song, song.path.orEmpty()) }
-                        } else if (song.hasLocalFile() && copyExisting) {
-                            copyMedia(song, job, SongStorage.fromPath(checkNotNull(song.path)))
-                        } else if (song.isOpenList()) fetchOpenList(song, job)
-                        else throw IOException("该歌曲既非本地文件也非网盘歌曲，无法下载")
-                    } catch (error: Exception) {
-                        if (!job.destination.usb || job.cancelled.get() || !isUsbStorageFailure(error)) throw error
-                        spaceBudget.release(id)
-                        job.destination = job.destination.copy(usb = false, tree = "")
-                        job.progress = 0
-                        android.util.Log.w("SongOkDownload", "U盘不可用或空间不足，回退本地，歌曲=${song.filename}")
-                        if (song.hasLocalFile() && copyExisting) {
-                            copyMedia(song, job, SongStorage.fromPath(checkNotNull(song.path)))
-                        } else if (song.isOpenList()) fetchOpenList(song, job)
-                        else throw IOException("该歌曲既非本地文件也非网盘歌曲，无法下载")
-                    }
+                    if (cloud != null && song.openListServer == cloud.server &&
+                        song.openListPath?.let { OpenListPaths.parent(it, cloud.root) == cloud.root } == true) {
+                        job.callbacks.forEach { it.onDownloadComplete(song, song.path.orEmpty()) }
+                    } else if (song.hasLocalFile() && copyExisting) {
+                        copyMedia(song, job, SongStorage.fromPath(checkNotNull(song.path)))
+                    } else if (song.isOpenList()) fetchOpenList(song, job)
+                    else throw IOException("该歌曲既非本地文件也非网盘歌曲，无法下载")
                 } catch(error: Exception) {
                     jobs.remove(id, job)
                     if(!job.cancelled.get()) job.callbacks.forEach {
@@ -196,20 +179,6 @@ object SongOkDownloadManager {
                     jobs.remove(id,job)
                 }
             }
-        }
-    }
-
-    private fun isUsbStorageFailure(error: Exception): Boolean {
-        if (error is DownloadSpaceBudget.InsufficientSpace) return true
-        val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
-        return causes.any { cause ->
-            cause is android.system.ErrnoException && cause.errno in setOf(
-                android.system.OsConstants.ENOSPC, android.system.OsConstants.EROFS,
-                android.system.OsConstants.ENODEV, android.system.OsConstants.EIO,
-                android.system.OsConstants.EACCES, android.system.OsConstants.ENOENT)
-        } || error.message.orEmpty().let { message ->
-            message.contains("U盘") || message.contains("歌曲目录") ||
-                message.contains("No space left", true) || message.contains("Read-only file system", true)
         }
     }
 

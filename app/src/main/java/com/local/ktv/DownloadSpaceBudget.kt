@@ -8,7 +8,7 @@ internal class DownloadSpaceBudget {
     private val claims = linkedMapOf<String, Claim>()
 
     class InsufficientSpace(val requiredAvailable: Long) :
-        IOException("保存位置空间不足，请清理缓存或在设置中选择保存到U盘")
+        IOException("保存位置空间不足，请清理本地缓存或减少并发下载")
 
     private fun saturatedAdd(left: Long, right: Long): Long =
         if (left > Long.MAX_VALUE - right) Long.MAX_VALUE else left + right

@@ -2,7 +2,7 @@ package com.local.ktv
 
 import java.io.File
 
-/** Only clears the explicitly supplied app-owned cache, never an import or USB directory. */
+/** Only clears the explicitly supplied app-owned cache directory. */
 internal object OwnedSongCacheCleaner {
     data class Result(val files: Int, val bytes: Long)
 
