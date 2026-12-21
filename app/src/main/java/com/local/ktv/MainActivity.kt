@@ -105,6 +105,7 @@ import java.util.LinkedHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.function.Function
 import java.util.function.ToIntFunction
 import kotlin.Any
@@ -136,6 +137,7 @@ class MainActivity : AppCompatActivity() {
     private val keyboardSearchRunnable = Runnable { performSearch() }
     private val io: ExecutorService = Executors.newFixedThreadPool(4)
     private val stateIo: ExecutorService = Executors.newSingleThreadExecutor()
+    private val stateWriteGeneration = AtomicLong()
     private val libraryDelegate = lazy { SongLibrary() }
     private val library by libraryDelegate
     private val openListBrowser by lazy { OpenListBrowser(this, io, { remoteUrl() }, ::qrBitmap) {
@@ -224,7 +226,10 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             updateFullScreenProgress()
             updateLyricView()
-            main.postDelayed(this, 500)
+            // 只在全屏播放或有歌词需要刷新时保持高频；静止时降频，避免永久空转耗电。
+            val active = (isFullScreen && player != null) ||
+                (lyricCurrent != null && lyricNext != null && lyricLines.isNotEmpty() && player != null)
+            main.postDelayed(this, if (active) 500L else 2000L)
         }
     }
     private var search: EditText? = null
@@ -407,6 +412,7 @@ class MainActivity : AppCompatActivity() {
      * 个别电视 ROM 上新接口会抛异常，这里逐项兜底，任何失败都回退旧接口，
      * 且整体吞掉异常，绝不因设置全屏导致应用启动崩溃。
      */
+    @Suppress("DEPRECATION")
     private fun enterImmersiveMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val ok = runCatching {
@@ -1655,53 +1661,6 @@ class MainActivity : AppCompatActivity() {
     private val key_hand: TextView? = null
 
     /** 设置弹窗(对齐原app: 左侧菜单 + 右侧内容)  */
-    private fun showSettingsDialog() {
-        val root = getLayoutInflater().inflate(R.layout.dialog_settings, null)
-        val btnClose = root.findViewById<TextView>(R.id.btn_settings_close)
-        val menu = root.findViewById<ListView>(R.id.settings_menu)
-        val content = root.findViewById<LinearLayout>(R.id.settings_content)
-
-        val menuItems = arrayOf<String?>(
-            "🎤  演唱模式", "🔊  音频控制", "🌐  声道设置", "🎚  音调控制",
-            "📺  画面设置", "📃  跑马灯", "📶  网络设置", "ℹ  关于"
-        )
-        val adapter: ArrayAdapter<String?> =
-            object : ArrayAdapter<String?>(this, R.layout.settings_menu_item, menuItems) {
-                override fun getView(pos: Int, cv: View?, parent: ViewGroup): View {
-                    val v = super.getView(pos, cv, parent) as TextView
-                    v.setTextSize(15f)
-                    v.setMinHeight(dp(44))
-                    v.setGravity(Gravity.CENTER_VERTICAL)
-                    v.setPadding(dp(16), dp(10), dp(16), dp(10))
-                    v.setTextColor(Color.rgb(225, 225, 245))
-                    return v
-                }
-            }
-        menu.setAdapter(adapter)
-        // 点击左侧菜单渲染右侧内容
-        menu.setOnItemClickListener(OnItemClickListener { parent: AdapterView<*>?, view: View?, position: Int, id: Long ->
-            renderSettingsContent(content, position)
-        })
-        // 默认显示第一个
-        renderSettingsContent(content, 0)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(root)
-            .create()
-        if (dialog.getWindow() != null) {
-            dialog.getWindow()!!.setBackgroundDrawableResource(android.R.color.transparent)
-        }
-        btnClose.setOnClickListener(View.OnClickListener { v: View? -> dialog.dismiss() })
-        dialog.restoreSourceFocusOnDismiss()
-        dialog.setOnShowListener {
-            menu.post {
-                if (menu.childCount > 0) menu.getChildAt(0)?.requestFocus()
-            }
-        }
-        dialog.show()
-    }
-
-    /** 渲染设置弹窗右侧内容  */
     private fun renderSettingsContent(content: LinearLayout, index: Int) {
         content.removeAllViews()
         when (index) {
@@ -3067,20 +3026,6 @@ class MainActivity : AppCompatActivity() {
         fullScreenQrOverlay = box
     }
 
-    private fun showMobileRemoteSettings() {
-        val enabled = prefs()?.getBoolean(KEY_SHOW_MOBILE_QR, false) == true
-        AlertDialog.Builder(this)
-            .setTitle("手机点歌")
-            .setSingleChoiceItems(arrayOf("仅在菜单中显示二维码", "播放页右下角显示二维码"), if (enabled) 1 else 0) { dialog, which ->
-                prefs()?.edit()?.putBoolean(KEY_SHOW_MOBILE_QR, which == 1)?.apply()
-                updateMobileQrOverlay()
-                dialog.dismiss()
-            }
-            .setNeutralButton("查看二维码") { _, _ -> showMobileRemoteDialog() }
-            .setNegativeButton("关闭", null)
-            .create().showForTv()
-    }
-
     private fun startRemoteServer() {
         val address = localIp().takeIf { LocalRemoteServer.isPrivateIpv4(it) }
         remoteServer.start(address, object : LocalRemoteServer.Callback {
@@ -3757,34 +3702,6 @@ class MainActivity : AppCompatActivity() {
         right.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
-    private fun networkSummary(): String {
-        val net = currentNetStatus()
-        val wifi = getApplicationContext().getSystemService(WIFI_SERVICE) as WifiManager?
-        val wifiState =
-            if (wifi == null) "未知" else (if (wifi.isWifiEnabled()) "已开启" else "已关闭")
-        return ("连接：" + (if (net.connected) "已连接" else "未连接")
-                + "\n类型：" + net.typeName
-                + "\nWiFi：" + wifiState
-                + "\nIP：" + localIp())
-    }
-
-    private fun testCatalogSource() {
-        val url: String = prefs()!!.getString(KEY_CATALOG_URL, "")!!
-        if (url.trim { it <= ' ' }.isEmpty()) {
-            showCatalogDialog()
-            return
-        }
-        busy(true, "正在测试曲库源...")
-        io.execute(Runnable {
-            try {
-                val array = CatalogClient().fetch(url)
-                main.post(Runnable { busy(false, "曲库源可用：" + array.length() + " 首") })
-            } catch (e: Exception) {
-                main.post(Runnable { busy(false, "曲库源不可用：" + e.message) })
-            }
-        })
-    }
-
     private fun openTool(tool: String?) {
         if ("点歌台" == tool) showSongs("全部")
         else if ("语种点歌" == tool) showLanguages()
@@ -4272,10 +4189,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 加载当前分页浏览模式的歌曲列表。
-     * 根据 browseMode 和 browseParam 从数据库查询对应页的数据。
-     */
-    /**
      * 安全解析整数。
      * 
      * @param value        字符串
@@ -4355,20 +4268,6 @@ class MainActivity : AppCompatActivity() {
     }
     private fun hasUrl(value: String?): Boolean {
         return value != null && !value.trim { it <= ' ' }.isEmpty()
-    }
-
-    private fun sidecarFile(media: File, suffix: String?, url: String?): File {
-        var ext = ".mp3"
-        if (url != null) {
-            val dot = url.lastIndexOf('.')
-            val q = url.indexOf('?', dot)
-            if (dot >= 0) ext = url.substring(dot, if (q > dot) q else url.length)
-            if (ext.length > 8 || ext.contains("/")) ext = ".mp3"
-        }
-        val path = media.getAbsolutePath()
-        val dot = path.lastIndexOf('.')
-        val base = if (dot > 0) path.substring(0, dot) else path
-        return File(base + suffix + ext)
     }
 
     private fun cleanupSidecars(media: File) {
@@ -4520,16 +4419,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 完整下载后播放。VideoView不支持流式TS，必须下载完再播。
-     * 使用256KB大缓冲区加速下载，实时显示进度。
-     */
-    private fun streamDownloadAndPlay(song: Song) {
-        startDownloadAndPlay(song)
-    }
-    /**
-     * 下载歌曲并在完成后自动播放 (旧版，备用)。
-     */
     private fun startDownloadAndPlay(song: Song) {
         val generation = downloadGeneration
         downloadSong(song, object : DownloadCallback {
@@ -5115,16 +5004,6 @@ class MainActivity : AppCompatActivity() {
         else -> AudioChannels.AUDIO_CHANNEL_STEREO
     }
 
-    private fun channelVolumes(volume: Float): FloatArray {
-        if ("左伴右原" == vocalChannelMode) {
-            return if (originalVocal) floatArrayOf(0f, volume) else floatArrayOf(volume, 0f)
-        }
-        if ("右伴左原" == vocalChannelMode) {
-            return if (originalVocal) floatArrayOf(volume, 0f) else floatArrayOf(0f, volume)
-        }
-        return floatArrayOf(volume, volume)
-    }
-
     private fun prepareExternalVocal(song: Song?, positionMs: Int, forceSeek: Boolean = false): Boolean {
         val path = selectedVocalPath(song)
         if (!hasUrl(path)) {
@@ -5539,16 +5418,6 @@ class MainActivity : AppCompatActivity() {
         dialog.showForTv(afterShow = { actions.getChildAt(0)?.requestFocus() })
     }
 
-    private fun hasValidLocalSongFile(song: Song): Boolean {
-        val direct = song.path?.let(::File)
-        if (direct != null && SongFileValidator.inspect(
-                direct,
-                SongFileValidator.requiresTransportStream(direct),
-            ).valid
-        ) return true
-        return isDownloaded(song)
-    }
-
     private fun confirmDeleteLocalFile(song: Song) {
         AlertDialog.Builder(this)
             .setTitle("删除本地文件")
@@ -5614,40 +5483,10 @@ class MainActivity : AppCompatActivity() {
             .create().showForTv()
     }
 
-    private fun showSongInfo(song: Song) {
-        val message = ("歌名：" + song.title
-                + "\n歌手：" + song.singer
-                + "\n分类：" + song.category
-                + "\n语种：" + song.language
-                + "\n拼音：" + song.pinyin
-                + "\n原唱资源：" + resourceState(song.originalUrl, song.originalPath)
-                + "\n伴唱资源：" + resourceState(song.accompanyUrl, song.accompanyPath)
-                + "\n歌词资源：" + resourceState(song.lyricUrl, song.lyricPath)
-                + "\n来源：" + (if (song.remote) "网络曲库" else song.path))
-        AlertDialog.Builder(this).setTitle("歌曲信息").setMessage(message)
-            .setPositiveButton("确定", null).create().showForTv(DialogInterface.BUTTON_POSITIVE)
-    }
-
     private fun resourceState(remoteUrl: String?, localPath: String?): String {
         if (hasUrl(localPath)) return "本地已下载"
         if (hasUrl(remoteUrl)) return "网络可下载"
         return "无"
-    }
-
-    private fun confirmRemoveSong(song: Song) {
-        val title = if (song.remote) "从网络曲库移除" else "删除本地文件"
-        val message = if (song.remote)
-            "该操作会在本机隐藏这首网络曲库歌曲。"
-        else
-            "该操作会删除本地文件，并从已点、收藏和歌单中移除。"
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(message + "\n\n" + song.displayTitle())
-            .setPositiveButton(
-                "确定",
-                DialogInterface.OnClickListener { d: DialogInterface?, w: Int -> removeSong(song) })
-            .setNegativeButton("取消", null)
-            .create().showForTv()
     }
 
     private fun removeSong(song: Song) {
@@ -7308,16 +7147,13 @@ class MainActivity : AppCompatActivity() {
                         else -> appendToSearch(key)
                     }
                 }
-                btn.setOnTouchListener { _, event ->
-                    when (event.action) {
-                        MotionEvent.ACTION_DOWN -> btn.setBackgroundResource(R.drawable.bg_key_char_pressed)
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> btn.setBackgroundColor(Color.TRANSPARENT)
-                    }
-                    false
-                }
+                // 焦点/按下反馈统一交给 TvFocusStyler 的 StateListDrawable 管理；
+                // 不再手动 setBackgroundColor，避免覆盖后永久丢失焦点高亮。
                 rowLayout.addView(btn)
             }
         }
+        // 键盘模式切换会重建按键，需重新安装焦点样式，否则新键失去高亮反馈。
+        prepareTvFocusableTree(grid)
     }
 
     /**
@@ -7483,35 +7319,6 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * 加载收藏歌曲
-     */
-    /**
-     * 加载歌单
-     */
-    private fun loadPlaylists() {
-        showSubPageShell("主页 / 歌单")
-        listTitle!!.setText("我的歌单")
-        currentCategories.clear()
-        // 获取歌单列表(从数据库 playlists 表)
-        val playlistData: MutableList<Array<String?>> = library.muse.playlists(0, 100)
-        if (playlistData.isEmpty()) {
-            currentCategories.add("暂无歌单")
-        } else {
-            for (p in playlistData) {
-                currentCategories.add(p[1].orEmpty()) // p[1] 是歌单名称
-            }
-        }
-        currentCategoryIndex = 0
-        updateCategories()
-        if (!currentCategories.isEmpty() && currentCategories.get(0) != "暂无歌单") {
-            browseMode = "playlist"
-            browseParam = currentCategories.get(0)
-            browsePage = 0
-            loadBrowsePage()
-        }
-    }
-
-    /**
-     * 加载已点歌曲列表 (Tab 4)
      */
     private fun loadOrderedList() {
         currentTabIndex = 4
@@ -7693,44 +7500,6 @@ class MainActivity : AppCompatActivity() {
         if (requestInitialFocus) settingsAdapter.requestInitialFocus(songList!!)
     }
 
-    private fun openSettingsItem(position: Int) {
-        activeSettingsEntries.getOrNull(position)?.action?.invoke()
-    }
-
-    private fun resetCatalogPlayback() {
-        playbackGeneration++
-        downloadGeneration++
-        randomLocalRequestSerial++
-        browseRequestVersion++
-        playbackPreparing = false
-        playWhenPrepared = false
-        randomPlaybackActive = false
-        main.removeCallbacks(autoFullscreenRunnable)
-        main.removeCallbacks(downloadStatusTicker)
-        releaseVocalPlayer()
-        player?.apply {
-            stopPlayback()
-            recreateDecoderSurface()
-        }
-        currentSong = null
-        orderQueue?.clear()
-        pendingQueueSongIds.clear()
-        pendingQueueCacheNames.clear()
-        val cancelled = downloads.toList()
-        downloads.clear()
-        cancelled.forEach { task ->
-            task.cancelled = true
-            SongOkDownloadManager.cancelDownload(task.song)
-        }
-        if (::stateDatabase.isInitialized) stateIo.execute { stateDatabase.clearDownloads() }
-        loadLyrics(null)
-        hideDownloadProgress()
-        updateBottomBar(null, false)
-        renderQueue()
-        syncPlayerInfo()
-        saveState()
-    }
-
     private fun showSettingsSection(section: Int, requestInitialFocus: Boolean = true) {
         val names = arrayOf("网络设置", "数据设置", "播放设置", "声音设置", "界面设置")
         currentTabIndex = 8
@@ -7832,8 +7601,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun isNetworkConnected(): Boolean = currentNetStatus().connected
 
-    private fun networkStatusText(): String = if (isNetworkConnected()) "已连接" else "未连接"
-
     private fun showDownloadLocationDialog() {
         AlertDialog.Builder(this).setTitle("歌曲保存位置")
             .setItems(arrayOf("本地存储", "OpenList 网盘")) { _, which ->
@@ -7871,8 +7638,6 @@ class MainActivity : AppCompatActivity() {
     }.getOrElse { it.message ?: "保存位置不可用" }
 
     private fun downloadedSongDirectory(): File = AppPaths.cloudSongsDir
-
-    private fun countDownloadedFiles(): Int = localSongInventory().size
 
     private fun localSongInventory(): LinkedHashMap<String, Song> {
         val result = LinkedHashMap<String, Song>()
@@ -8350,16 +8115,6 @@ class MainActivity : AppCompatActivity() {
             .create().showForTv()
     }
 
-    private fun showBannerConfigDialog() {
-        val labels = arrayOf("新歌", "戏曲", "广场舞")
-        val pending = booleanArrayOf(true, true, true)
-        val choices = dialogMultiChoiceGroup(labels, pending)
-        AlertDialog.Builder(this).setTitle("轮播图配置")
-            .setView(choices)
-            .setNegativeButton("关闭", null).setPositiveButton("确认", null)
-            .create().showForTv()
-    }
-
     private fun showSoundSettingsDialog() {
         var pendingOrderedSongOriginal = orderedSongOriginal
         var pendingOrderedVolumeMode = orderedVolumeMode
@@ -8433,88 +8188,6 @@ class MainActivity : AppCompatActivity() {
             val available = (resources.displayMetrics.widthPixels * 0.92f).toInt()
             dialog.window?.setLayout(min(dp(790), available), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-    }
-
-    private fun showSingModeDialog() {
-        val items = arrayOf<String>("普通演唱", "评分演唱", "静音练唱")
-        AlertDialog.Builder(this)
-            .setTitle("演唱模式 (当前: " + singMode + ")")
-            .setItems(items, DialogInterface.OnClickListener { d: DialogInterface?, w: Int ->
-                singMode = items[w]
-                if ("评分演唱" == singMode) scoreEnabled = true
-                else if ("静音练唱" == singMode) {
-                    scoreEnabled = false
-                    musicVolume = 0
-                }
-                saveState()
-                applyPlaybackMode()
-                toast("演唱模式: " + singMode)
-            }).create().showForTv()
-    }
-
-    private fun showVocalChannelDialog() {
-        val items = arrayOf("自动", "左伴右原", "右伴左原", "全声道")
-        AlertDialog.Builder(this)
-            .setTitle("声道模式 (当前: $vocalChannelMode)")
-            .setItems(items) { _, which ->
-                setVocalChannelMode(items[which])
-                showSettingsSection(3)
-            }
-            .create().showForTv()
-    }
-
-    private fun showMarqueeDialog() {
-        val status = if (marqueeEnabled) "已开启: " + marqueeText else "已关闭"
-        AlertDialog.Builder(this)
-            .setTitle("跑马灯设置 - " + status)
-            .setItems(
-                arrayOf<String>("开启", "关闭", "编辑文字"),
-                DialogInterface.OnClickListener { d: DialogInterface?, w: Int ->
-                    if (w == 0) {
-                        marqueeEnabled = true
-                        saveState()
-                    } else if (w == 1) {
-                        marqueeEnabled = false
-                        saveState()
-                    } else {
-                        val input = EditText(this)
-                        input.setText(marqueeText)
-                        input.setHint("输入跑马灯文字")
-                        AlertDialog.Builder(this)
-                            .setTitle("编辑跑马灯文字")
-                            .setView(input)
-                            .setPositiveButton(
-                                "确定",
-                                DialogInterface.OnClickListener { dd: DialogInterface?, ww: Int ->
-                                    marqueeText = input.getText().toString()
-                                    marqueeEnabled = true
-                                    saveState()
-                                }).setNegativeButton("取消", null).create().showForTv()
-                    }
-                    toast("跑马灯: " + (if (marqueeEnabled) marqueeText else "已关闭"))
-                }).create().showForTv()
-    }
-
-    private fun showNetworkDlg() {
-        var ip = "未知"
-        try {
-            val en = NetworkInterface.getNetworkInterfaces()
-            while (en.hasMoreElements()) {
-                val ni = en.nextElement()
-                val addr = ni.getInetAddresses()
-                while (addr.hasMoreElements()) {
-                    val ia = addr.nextElement()
-                    if (!ia.isLoopbackAddress() && ia is Inet4Address) {
-                        ip = ia.getHostAddress().orEmpty()
-                    }
-                }
-            }
-        } catch (ignored: Exception) {
-        }
-        AlertDialog.Builder(this)
-            .setTitle("网络设置")
-            .setMessage("IP: " + ip + "\n手机遥控端口: 8765\n扫码连接手机点歌")
-            .setPositiveButton("确定", null).create().showForTv(DialogInterface.BUTTON_POSITIVE)
     }
 
     private fun showAboutDialog() {
@@ -9132,90 +8805,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 显示已点列表对话框
-     */
-    private fun showQueueDialog() {
-        val builder = AlertDialog.Builder(this)
-        builder.setTitle("已点列表 (" + orderQueue!!.size + ")")
-        if (orderQueue.isEmpty()) {
-            builder.setMessage("暂无已点歌曲")
-            builder.setPositiveButton("确定", null)
-        } else {
-            val items: Array<String> = Array(orderQueue.size) { "" }
-            for (i in orderQueue.indices) {
-                val s = orderQueue.get(i)
-                val marker = if (currentSong != null && currentSong!!.equals(s)) " ▶" else ""
-                items[i] = (i + 1).toString() + ". " + s.title + " - " + s.singer + marker
-            }
-            builder.setItems(
-                items,
-                DialogInterface.OnClickListener { dialog: DialogInterface?, which: Int ->
-                    val selected = orderQueue.get(which)
-                    if (currentSong != null && currentSong!!.equals(selected)) {
-                        toast("正在播放: " + selected.title)
-                    } else {
-                        // 只设为下一首，不打断当前歌曲。
-                        moveQueuedSongToNext(selected)
-                    }
-                })
-            builder.setNegativeButton(
-                "删除选中",
-                DialogInterface.OnClickListener { dialog: DialogInterface?, which: Int ->
-                    // 显示删除对话框
-                    val delItems: Array<String> = Array(orderQueue.size) { "" }
-                    for (i in orderQueue.indices) {
-                        delItems[i] = orderQueue.get(i).title + " - " + orderQueue.get(i).singer
-                    }
-                    AlertDialog.Builder(this)
-                        .setTitle("选择要删除的歌曲")
-                        .setItems(
-                            delItems,
-                            DialogInterface.OnClickListener { d: DialogInterface?, w: Int ->
-                                val removed = orderQueue.removeAt(w)
-                                if (currentSong != null && currentSong!!.equals(removed)) {
-                                    playNext()
-                                }
-                                updateOrderBadge()
-                                saveState()
-                                if (currentTabIndex == 4) loadOrderedList()
-                                toast("已删除: " + removed.title)
-                            })
-                        .create().showForTv()
-                })
-            builder.setNeutralButton(
-                "清空全部",
-                DialogInterface.OnClickListener { dialog: DialogInterface?, which: Int ->
-                    AlertDialog.Builder(this)
-                        .setTitle("确认清空")
-                        .setMessage("确定要清空全部" + orderQueue.size + "首已点歌曲吗?")
-                        .setPositiveButton(
-                            "确定",
-                            DialogInterface.OnClickListener { d: DialogInterface?, w: Int ->
-                                orderQueue.clear()
-                                if (player != null) player!!.stopPlayback()
-                                playbackPreparing = false
-                                playWhenPrepared = false
-                                currentMediaPlayer = null
-                                releaseVocalPlayer()
-                                currentSong = null
-                                clearLyrics()
-                                updateBottomBar(null, false)
-                                updateOrderBadge()
-                                saveState()
-                                if (currentTabIndex == 4) loadOrderedList()
-                                toast("已清空列表")
-                            })
-                        .setNegativeButton("取消", null)
-                        .create().showForTv()
-                })
-        }
-        builder.create().showForTv()
-    }
-
-    /**
-     * 更新已点数量徽标(顶栏 + 子页面旧按钮)
-     */
     private fun updateOrderBadge() {
         val n = if (orderQueue == null) 0 else orderQueue.size
         val count = n.toString()
@@ -9340,7 +8929,9 @@ class MainActivity : AppCompatActivity() {
         store.tableBroadcastSeconds = tableBroadcastSeconds
         store.tableBroadcastText = tableBroadcastText!!
         val storeSnapshot = store.snapshotJson()
-        runCatching { stateIo.execute { store.writeSnapshot(storeSnapshot) } }
+        // 连续设置变更（如拖动音量/音调）会高频触发 saveState；只落盘最新快照，避免重复序列化写入堆积。
+        val generation = stateWriteGeneration.incrementAndGet()
+        runCatching { stateIo.execute { if (generation == stateWriteGeneration.get()) store.writeSnapshot(storeSnapshot) } }
         persistRuntimeState()
     }
 
@@ -9863,26 +9454,6 @@ class MainActivity : AppCompatActivity() {
             if (store.isInPlaylist(playlist, song)) visibleSongs.add(song)
         }
         renderSongs()
-    }
-
-    private fun showPlaylistPicker(song: Song) {
-        val items: Array<String> = Array(store.playlists.size) { "" }
-        for (i in store.playlists.indices) {
-            val playlist = store.playlists.get(i)
-            items[i] = (if (store.isInPlaylist(playlist, song)) "移出 " else "加入 ") + playlist
-        }
-        AlertDialog.Builder(this)
-            .setTitle("选择歌单")
-            .setItems(
-                items,
-                DialogInterface.OnClickListener { dialog: DialogInterface?, which: Int ->
-                    val playlist = store.playlists.get(which)
-                    val added = store.togglePlaylistSong(playlist, song)
-                    saveState()
-                    toast((if (added) "已加入：" else "已移出：") + playlist)
-                    if ("歌单" == currentPage) showPlaylistSongs(playlist)
-                })
-            .create().showForTv()
     }
 
     companion object {

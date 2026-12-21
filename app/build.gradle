@@ -9,17 +9,17 @@ kotlin {
 }
 
 android {
-    namespace "com.local.ktv"
-    compileSdk 35
-    ndkVersion "27.0.12077973"
+    namespace = "com.local.ktv"
+    compileSdk = 35
+    ndkVersion = "27.0.12077973"
 
     externalNativeBuild {
         ndkBuild { path file("src/main/cpp/Android.mk") }
     }
 
     defaultConfig {
-        applicationId "com.local.ktv"
-        minSdk 21
+        applicationId = "com.local.ktv"
+        minSdk = 21
         externalNativeBuild {
             ndkBuild {
                 arguments "NDK_APPLICATION_MK:=${file('src/main/cpp/Application.mk').absolutePath}"
@@ -28,9 +28,9 @@ android {
                 }
             }
         }
-        targetSdk 25
-        versionCode 46
-        versionName "3.2.9"
+        targetSdk = 25
+        versionCode = 47
+        versionName = "3.3.0"
 
     }
 
@@ -52,14 +52,14 @@ android {
             // 正式版只面向 ARM 架构的智能电视/盒子（绝大多数设备），体积更小、推送更稳；
             // 不再构建全架构版。debug 仍保留 x86 仅供内部模拟器测试，不对外分发。
             ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
-            minifyEnabled true
-            shrinkResources true
-            signingConfig signingConfigs.release
+            minifyEnabled = true
+            shrinkResources = true
+            signingConfig = signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
-            debuggable true
-            applicationIdSuffix ".qa"
+            debuggable = true
+            applicationIdSuffix = ".qa"
             // 模拟器使用原生 x86 库，避免 ARM 转译影响软件解码验证。
             ndk { abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64" }
         }
@@ -75,8 +75,8 @@ android {
 
     // 关闭发布构建的 lint vital 检查(本地分发的 APK 不需要 Google Play 上架要求)
     lint {
-        checkReleaseBuilds false
-        abortOnError false
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     // 启用 BuildConfig 生成,供 AboutFragment 读取版本号/版本Code等信息
@@ -85,7 +85,7 @@ android {
     }
 
     compileOptions {
-        coreLibraryDesugaringEnabled true
+        coreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
