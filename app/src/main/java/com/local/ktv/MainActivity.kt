@@ -558,6 +558,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+    }
+
     override fun onDestroy() {
         main.removeCallbacks(downloadStatusTicker)
         openListBrowser.close()
@@ -670,7 +674,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView?>(R.id.top_brand_name)?.apply { textSize = 16f }
         if (widthDp < 760) {
             findViewById<View?>(R.id.top_brand_name)?.visibility = View.GONE
-            findViewById<View?>(R.id.btn_top_search)?.visibility = View.GONE
+            // 搜索是最常用入口，窄屏也保留可见（仅缩小），避免用户找不到搜索。
+            findViewById<TextView?>(R.id.btn_top_search)?.apply {
+                visibility = View.VISIBLE
+                textSize = 11f
+            }
         }
         listOf(
             R.id.btn_top_search, R.id.text_top_order_label, R.id.btn_top_vocal,
@@ -6826,6 +6834,14 @@ class MainActivity : AppCompatActivity() {
         updateCategories()
         browseMode = "quick"
         browsePage = 0
+        // 快搜页必须显示虚拟键盘；部分电视在重生布局后会把它隐藏，这里显式恢复并聚焦。
+        keyboardArea?.visibility = View.VISIBLE
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed && searchScope == "quick") {
+                keyboardArea?.visibility = View.VISIBLE
+                searchInput?.requestFocus()
+            }
+        }
         loadQuickSearchPage("")
     }
 
@@ -7357,13 +7373,22 @@ class MainActivity : AppCompatActivity() {
         io.execute {
             val searchResult = if (requestedQuery.isEmpty()) null
                 else library.search(requestedQuery, requestedPage * 6, 6)
-            val songs = searchResult?.songs ?: library.attachLocalPaths(library.muse.hotSongs(requestedPage * 6, 6))
+            // 无中心曲库：空查询时展示已导入的本地/网盘歌曲，避免搜索页一片空白。
+            val songs = searchResult?.songs ?: run {
+                val imported = library.allSongs().asSequence()
+                    .filter { it.hasLocalFile() || it.isOpenList() }
+                    .sortedByDescending { it.playCount }
+                    .toList()
+                imported.drop(requestedPage * 6).take(6).toMutableList()
+            }
             val singers = if (requestedQuery.isEmpty()) {
                 library.muse.singers("", "", requestedPage * 4, 4)
             } else {
                 library.muse.searchSingers(requestedQuery, "", "", requestedPage * 4, 4)
             }
-            val total = searchResult?.total ?: library.muse.songCount()
+            val total = searchResult?.total ?: if (requestedQuery.isEmpty()) {
+                library.allSongs().count { it.hasLocalFile() || it.isOpenList() }
+            } else library.muse.songCount()
             main.post {
                 if (requestVersion != browseRequestVersion || browseMode != "quick" ||
                     browsePage != requestedPage || activeSearchQuery != requestedQuery
