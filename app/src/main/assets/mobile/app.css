@@ -18,3 +18,13 @@
 .source-badge{display:inline-block;margin-right:6px;padding:1px 5px;border:1px solid rgba(192,156,255,.45);border-radius:5px;color:#d9bdff;font-size:10px;line-height:1.5;vertical-align:1px}.source-badge.local{border-color:rgba(98,230,165,.45);color:#62e6a5}
 .source-badge.ok{border-color:rgba(98,230,165,.45);color:#62e6a5}
 .source-badge.warn{border-color:rgba(255,118,154,.5);color:#ff769a}
+
+/* 未搜到的歌曲：导出表格入口 */
+.missing-block{margin-top:24px;padding:16px 16px 15px;border-radius:20px;background:linear-gradient(145deg,rgba(255,213,106,.12),rgba(255,176,57,.05));border:1px solid rgba(255,213,106,.24)}
+.missing-block .block-title h3{font-size:15px;color:#ffe1a3}
+.missing-block .block-title span{color:var(--gold);font-size:11px;font-weight:700}
+.missing-hint{margin:9px 0 13px;color:#c9b892;font-size:11px;line-height:1.5}
+.missing-actions{display:grid;grid-template-columns:1fr auto;gap:9px}
+.missing-actions button{height:42px;padding:0 16px;border-radius:13px;font-size:12px;font-weight:700;background:linear-gradient(135deg,#ffdf7f,#ffb84a);color:#3b143a;box-shadow:0 7px 17px rgba(255,184,74,.2)}
+.missing-actions button.ghost{background:rgba(255,255,255,.08);color:#d9c9e6;border:1px solid rgba(255,255,255,.1);box-shadow:none}
+.missing-actions button:disabled{opacity:.38;box-shadow:none;cursor:not-allowed}

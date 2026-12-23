@@ -76,7 +76,10 @@ function openPage(name) {
   $(`nav button[data-page="${name}"]`)?.classList.add("active");
   $("#" + name)?.classList.add("active");
   if (name === "queue") loadQueue();
-  if (name === "search" && !$("#hotList").children.length) loadHot(1);
+  if (name === "search") {
+    loadMissingSummary();
+    if (!$("#hotList").children.length) loadHot(1);
+  }
 }
 
 let refreshing = false;
@@ -146,7 +149,10 @@ async function search(reset = true) {
     const data = await api(`/api/v1/songs?q=${encodeURIComponent(uiState.query)}&type=${uiState.searchMode}&page=${uiState.page}&pageSize=20`, {}, 30000);
     const rows = (data.songs || []).map((song, index) => songRow(song, false, false, (uiState.page - 1) * 20 + index)).join("");
     if (rows) $("#results").insertAdjacentHTML("beforeend", rows);
-    else if (reset) $("#results").innerHTML = '<div class="empty">没有找到相关歌曲<br><small>请更换关键词后重试</small></div>';
+    else if (reset) {
+      $("#results").innerHTML = '<div class="empty">没有找到相关歌曲<br><small>已记入“未搜到的歌曲”，可导出表格</small></div>';
+      loadMissingSummary();
+    }
     $("#resultSummary").textContent = `“${uiState.query}” · 本地优先${data.hasMore ? "，还有更多" : ""}`;
     $("#more").classList.toggle("hidden", !data.hasMore);
     uiState.page += 1;
@@ -179,6 +185,25 @@ async function loadHot(page) {
     $("#hotNext").disabled = false;
     toast(error.message);
   } finally { uiState.hotBusy = false; }
+}
+
+async function loadMissingSummary() {
+  try {
+    const data = await api("/api/v1/missing-songs");
+    const count = data.count || 0;
+    $("#missingSummary").textContent = `${count} 首`;
+    $("#exportMissing").disabled = count === 0;
+    $("#clearMissing").disabled = count === 0;
+  } catch (error) { console.warn("未搜到歌曲记录读取失败", error.message); }
+}
+
+async function clearMissingSongs() {
+  if (!window.confirm("确定清空所有未搜到的歌曲记录吗？")) return;
+  try {
+    await api("/api/v1/missing-songs/clear", { method: "POST", body: "{}" });
+    toast("已清空未搜到歌曲记录");
+    await loadMissingSummary();
+  } catch (error) { toast(error.message); }
 }
 
 async function loadQueue() {
@@ -229,6 +254,14 @@ document.addEventListener("click", async (event) => {
 
 $("#searchForm").addEventListener("submit", (event) => { event.preventDefault(); search(); });
 $("#more").addEventListener("click", () => search(false));
+$("#exportMissing").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = "/api/v1/missing-songs.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+});
+$("#clearMissing").addEventListener("click", clearMissingSongs);
 $("#hotPrev").addEventListener("click", () => loadHot(uiState.hotPage - 1));
 $("#hotNext").addEventListener("click", () => loadHot(uiState.hotPage + 1));
 ["music", "mic"].forEach((kind) => {

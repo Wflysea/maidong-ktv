@@ -155,6 +155,7 @@ class MainActivity : AppCompatActivity() {
      * @return 全局 KtvStore 实例
      */
     val store: KtvStore = KtvStore()
+    private val missingSongStore by lazy { MissingSongStore(File(AppPaths.root, "missing_songs.json")) }
     private val remoteServer by lazy { LocalRemoteServer(this) }
     @Volatile private var remoteStateVersion = 1L
     private val remoteSongCache = Collections.synchronizedMap(LinkedHashMap<String, Song>())
@@ -447,6 +448,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         store.load()
+        missingSongStore.load()
         loadStateFromStore()
         stateDatabase = KtvStateDatabase(applicationContext)
         if (clearDownloadsOnBoot) clearDownloadedFilesOnBoot()
@@ -3278,6 +3280,12 @@ class MainActivity : AppCompatActivity() {
                 method == "GET" && path == "/api/v1/state" -> remoteOk(remoteStateJson())
                 method == "GET" && path == "/api/v1/songs" -> remoteOk(remoteSearchJson(query))
                 method == "GET" && path == "/api/v1/hot" -> remoteOk(remoteHotJson(query))
+                method == "GET" && path == "/api/v1/missing-songs" -> remoteOk(remoteMissingSongsJson())
+                method == "GET" && path == "/api/v1/missing-songs.csv" -> remoteMissingSongsCsv()
+                method == "POST" && path == "/api/v1/missing-songs/clear" -> {
+                    missingSongStore.clear()
+                    remoteOk(JSONObject().put("message", "已清空未搜到歌曲记录"))
+                }
                 method == "GET" && path == "/api/v1/queue" -> remoteOk(remoteQueueJson())
                 method == "POST" && path == "/api/v1/queue" -> remoteOrder(JSONObject(body))
                 method == "POST" && path == "/api/v1/player/actions" -> remotePlayerAction(JSONObject(body))
@@ -3322,6 +3330,9 @@ class MainActivity : AppCompatActivity() {
         val offset = (page - 1) * pageSize
         val songs = if (keyword.isBlank()) emptyList() else
             library.search(keyword, offset, pageSize + 1, singerOnly = type == "singer", localFirst = true).songs
+        if (page == 1 && keyword.isNotBlank() && songs.isEmpty()) {
+            missingSongStore.record(keyword, type, "mobile")
+        }
         val hasMore = songs.size > pageSize
         val pageSongs = songs.take(pageSize)
         val array = JSONArray()
@@ -3354,6 +3365,27 @@ class MainActivity : AppCompatActivity() {
         while (remoteSongCache.size > 500) remoteSongCache.remove(remoteSongCache.keys.first())
         return JSONObject().put("songs", array).put("page", page).put("pageSize", pageSize)
             .put("hasPrevious", page > 1).put("hasMore", hasMore)
+    }
+
+    private fun remoteMissingSongsJson(): JSONObject {
+        val array = JSONArray()
+        missingSongStore.snapshot().forEach { array.put(it.toJson()) }
+        return JSONObject().put("count", missingSongStore.count()).put("entries", array)
+    }
+
+    private fun remoteMissingSongsCsv(): LocalRemoteServer.ApiResponse {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.CHINA).format(Date())
+        val asciiName = "missing-songs-$stamp.csv"
+        val utf8Name = java.net.URLEncoder.encode("麦动KTV-未搜到歌曲-$stamp.csv", "UTF-8")
+            .replace("+", "%20")
+        return LocalRemoteServer.ApiResponse(
+            status = 200,
+            body = missingSongStore.csv(),
+            contentType = "text/csv; charset=utf-8",
+            headers = mapOf(
+                "Content-Disposition" to "attachment; filename=\"$asciiName\"; filename*=UTF-8''$utf8Name"
+            ),
+        )
     }
 
     private fun remoteQueueJson(): JSONObject {
@@ -7171,6 +7203,9 @@ class MainActivity : AppCompatActivity() {
         io.execute {
             val searchResult = if (requestedQuery.isEmpty()) null
                 else library.search(requestedQuery, requestedPage * 6, 6)
+            if (requestedPage == 0 && requestedQuery.isNotEmpty() && searchResult?.songs.isNullOrEmpty()) {
+                missingSongStore.record(requestedQuery, "song", "tv")
+            }
             // 无中心曲库：空查询时展示已导入的本地/网盘歌曲，避免搜索页一片空白。
             val songs = searchResult?.songs ?: run {
                 val imported = library.allSongs().asSequence()

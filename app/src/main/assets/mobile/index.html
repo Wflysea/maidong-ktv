@@ -54,6 +54,14 @@
           <div class="block-title"><h3 id="resultTitle">歌手搜索结果</h3><span id="resultSummary"></span></div>
           <div id="results" class="list"></div><button id="more" class="more hidden">加载更多歌曲</button>
         </div>
+        <article id="missingBlock" class="missing-block">
+          <div class="block-title"><h3>未搜到的歌曲</h3><span id="missingSummary">0 首</span></div>
+          <p class="missing-hint">搜不到的歌曲会自动记入表格，方便按表补歌</p>
+          <div class="missing-actions">
+            <button id="exportMissing" type="button" disabled>⬇ 导出表格 (CSV)</button>
+            <button id="clearMissing" type="button" class="ghost" disabled>清空</button>
+          </div>
+        </article>
         <div id="hot" class="hot-block">
           <div class="block-title"><h3>热歌排行</h3><span id="hotSummary">正在加载…</span></div>
           <div id="hotList" class="list ranking-list"></div>

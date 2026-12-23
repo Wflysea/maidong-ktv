@@ -17,7 +17,8 @@ class LocalRemoteServer(private val context: Context) {
         val status: Int = 200,
         val body: String = "",
         val contentType: String = "application/json; charset=utf-8",
-        val bytes: ByteArray? = null
+        val bytes: ByteArray? = null,
+        val headers: Map<String, String> = emptyMap()
     )
 
     interface Callback {
@@ -229,12 +230,14 @@ class LocalRemoteServer(private val context: Context) {
             200 -> "OK"; 201 -> "Created"; 204 -> "No Content"; 400 -> "Bad Request"
             403 -> "Forbidden"; 404 -> "Not Found"; 409 -> "Conflict"; else -> "Error"
         }
+        val extraHeaders = response.headers.entries.joinToString("") { (name, value) -> "$name: $value\r\n" }
         val output = socket.getOutputStream()
         output.write(("HTTP/1.1 ${response.status} $reason\r\n" +
             "Content-Type: ${response.contentType}\r\n" +
             "Cache-Control: no-store\r\n" +
             "X-Content-Type-Options: nosniff\r\n" +
             "Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'\r\n" +
+            extraHeaders +
             "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n").toByteArray())
         output.write(bytes)
         output.flush()
